@@ -273,7 +273,11 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
     req = urllib.request.Request(
         f"{base_url}/chat/completions",
         data=json.dumps(body).encode(),
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "AgentReady/1.0",
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:

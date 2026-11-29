@@ -46,23 +46,45 @@ AGENT_TIMEOUT_MS = 600_000  # 10 minutes
 
 # ── Local API helpers ─────────────────────────────────────────────────────────
 
-def _api(path: str) -> dict:
-    with urllib.request.urlopen(f"{BASE}/api{path}", timeout=10) as r:
-        return json.loads(r.read())
+def _api(path: str, method: str = "GET", body: dict | None = None) -> dict:
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(
+        f"{BASE}/api{path}", data=data, method=method,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        body_text = e.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"HTTP {e.code} {e.reason} on {method} {path}: {body_text}") from e
 
 
 def _latest_run(service_id: str, kind: str) -> dict | None:
-    runs = _api(f"/services/{service_id}/agent-runs")
+    detail = _api(f"/services/{service_id}")
+    runs = detail.get("agent_runs", [])
     return next((r for r in runs if r["kind"] == kind), None)
 
 
 def _wait_for_run(run_id: int, label: str) -> dict:
     for _ in range(AGENT_TIMEOUT_MS // 2000):
         run = _api(f"/agent-runs/{run_id}")
+        if run["status"] == "error":
+            raise RuntimeError(f"{label} errored: {run.get('error', 'unknown error')}")
         if run["status"] not in ("running", "queued"):
             return run
         time.sleep(2)
     raise RuntimeError(f"{label} did not finish within timeout")
+
+
+def _wait_until_idle(timeout_s: int = 30) -> None:
+    """Wait until the backend reports no running agent thread."""
+    for _ in range(timeout_s // 2):
+        status = _api("/llm")
+        if not status.get("running", False):
+            return
+        time.sleep(2)
+    # Proceed anyway — the agent may have finished and the flag is stale.
 
 
 def _jira_keys_from_run(run: dict) -> tuple[str | None, list[str]]:
@@ -210,8 +232,26 @@ def run(args) -> Path | None:
         ctx = browser.new_context(**ctx_opts)
         page = ctx.new_page()
         narrator.t0 = time.monotonic()
-        page.set_default_timeout(30_000)
-        page.goto(BASE)
+        # Switch the fresh server to real mode (Groq) before anything else.
+        # The key is read from macOS Keychain by the app — no plaintext needed here.
+        _api("/settings", "PUT", {
+            "mode": "real", "provider": "groq",
+            "api_key": "",  # app reads from Keychain
+            "aws_region": "us-east-1", "base_url": "http://localhost:11434",
+            # qwen/qwen3.8-27b is available on this Groq account and supports tool calls
+            "allowed_models": ["qwen/qwen3.8-27b"], "timeout_s": 300, "run_budget_s": 1200,
+            "num_ctx": 12288, "num_predict": 1500,
+            "gap_max_steps": 10, "coding_max_steps": 14,
+            "test_timeout_s": 30,
+        })
+
+        page.set_default_timeout(60_000)
+        page.goto(BASE, wait_until="networkidle")
+        page.wait_for_timeout(1000)
+        # Seed may leave "notifications-service" as current (not in demo DB), so
+        # select the target service before waiting for h1 to appear in the view.
+        page.wait_for_selector("#service-select")
+        page.select_option("#service-select", value=SERVICE_ID)
         page.wait_for_selector("h1")
         d = Demo(page, narrator)
         d.install()
@@ -222,7 +262,7 @@ def run(args) -> Path | None:
             '<h1>AgentReady</h1>'
             '<p class="lead">Find gaps before AI coding agents are assigned work. '
             'Fix them. Prove the fix. Close the ticket.</p>'
-            '<div class="note">Live Groq calls · Real Jira lifecycle · NovaPay payments-service</div>'
+            '<div class="note">Live Groq · Qwen 3.8 27B · Real Jira lifecycle · NovaPay payments-service</div>'
         )
         with Scene(d, "This is AgentReady. It finds gaps in a service before AI coding agents "
                       "are assigned work on it, fixes those gaps, and proves the fix through "
@@ -246,11 +286,18 @@ def run(args) -> Path | None:
             d.click("#assess", settle=400)
             page.wait_for_selector(".stat", timeout=60_000)
 
+        # payments-service has no coding task, so the assess button won't auto-start
+        # the gap agent — start it explicitly via API and show the running banner.
+        gap_result = _api(f"/services/{SERVICE_ID}/agent-runs", "POST", {"kind": "gap", "source_run_id": None})
+        gap_run_id = gap_result["id"]
+        page.wait_for_timeout(1500)
+        page.evaluate("typeof route === 'function' && route()")  # soft re-render to show banner
+
         # Wait for the gap agent to complete (real Groq call)
         with Scene(d, "The Gap Analysis Agent is running now on Groq. It reads the payments "
                       "service source files, the OpenAPI contract, and the README, looking "
                       "for documentation that is wrong or missing.", pad=1.0):
-            page.wait_for_selector(".running", state="detached", timeout=AGENT_TIMEOUT_MS)
+            gap_run = _wait_for_run(gap_run_id, "Gap agent")
 
         # ── Show findings ────────────────────────────────────────────────────
         d.go("#/findings", "Findings")
@@ -260,10 +307,7 @@ def run(args) -> Path | None:
                       "evidence from the files it read, and a recommendation for the fix.", pad=0.5):
             d.show(page.locator(".finding").first)
 
-        # Retrieve Jira keys
-        gap_run = _latest_run(SERVICE_ID, "gap")
-        expect(gap_run is not None, "Gap run not found")
-        gap_run = _wait_for_run(gap_run["id"], "Gap agent")
+        # Extract Jira keys from the completed gap run
         epic_key, story_keys = _jira_keys_from_run(gap_run)
 
         # ── Jira slide: Epic ──────────────────────────────────────────────────
@@ -299,20 +343,23 @@ def run(args) -> Path | None:
         # ── Back to AgentReady for fix ────────────────────────────────────────
         with Scene(d, "Back in AgentReady. We run the Fix Agent, which reads the evidence "
                       "files and writes a targeted, minimal change.", pad=0.3):
-            page.goto(f"{BASE}/#/findings", wait_until="domcontentloaded")
-            page.wait_for_selector("h1:has-text('Findings')")
-            d.install()
+            d.go("#/findings", "Findings")
             page.wait_for_timeout(800)
-            d.click("#run-fix", settle=400)
+
+        # Ensure the gap agent thread has fully exited before starting fix.
+        _wait_until_idle()
+
+        # Start fix agent via API (payments-service uses real mode; button would work too
+        # but starting via API avoids a race with the button's own API call).
+        fix_result = _api(f"/services/{SERVICE_ID}/agent-runs", "POST", {"kind": "fix", "source_run_id": None})
+        fix_run_id = fix_result["id"]
+        page.wait_for_timeout(1500)
+        page.evaluate("typeof route === 'function' && route()")
 
         with Scene(d, "The fix agent is working. It has access to the files in the payments "
                       "service repository. It reads before it writes, and changes only what "
                       "the finding says is wrong.", pad=1.0):
-            page.wait_for_selector(".running", state="detached", timeout=AGENT_TIMEOUT_MS)
-
-        fix_run = _latest_run(SERVICE_ID, "fix")
-        expect(fix_run is not None, "Fix run not found")
-        fix_run = _wait_for_run(fix_run["id"], "Fix agent")
+            fix_run = _wait_for_run(fix_run_id, "Fix agent")
 
         with Scene(d, "The fix is applied. The diff shows exactly what changed — the OpenAPI "
                       "contract now documents the missing response code.", pad=0.5):
@@ -343,16 +390,22 @@ def run(args) -> Path | None:
         with Scene(d, "Back to AgentReady. The recheck runs the same gap analysis but only "
                       "on findings that have been fixed. A finding closes only when "
                       "reassessment confirms the gap is gone.", pad=0.3):
-            page.goto(BASE, wait_until="domcontentloaded")
-            page.wait_for_selector("h1")
-            d.install()
+            d.go("#/", "Payments Service")
             page.wait_for_timeout(600)
-            d.click("#reassess", settle=400)
+
+        # Ensure the fix agent thread has fully exited before starting recheck.
+        _wait_until_idle()
+
+        # Start recheck via API (same pattern as gap/fix — avoids UI conditional logic)
+        recheck_result = _api(f"/services/{SERVICE_ID}/agent-runs", "POST", {"kind": "recheck", "source_run_id": None})
+        recheck_run_id = recheck_result["id"]
+        page.wait_for_timeout(1500)
+        page.evaluate("typeof route === 'function' && route()")
 
         with Scene(d, "The recheck agent is reading the same files the fix agent changed. "
                       "If the gap is gone it closes the finding. If not, it reopens it and "
                       "tells the team.", pad=1.0):
-            page.wait_for_selector(".running", state="detached", timeout=AGENT_TIMEOUT_MS)
+            _wait_for_run(recheck_run_id, "Recheck agent")
 
         # ── Show closed findings ──────────────────────────────────────────────
         d.go("#/findings", "Findings")
@@ -383,7 +436,7 @@ def run(args) -> Path | None:
             '<div class="kicker">AgentReady</div>'
             '<h2>Gap found. Jira raised. Fix applied. Recheck passed. Ticket closed.</h2>'
             '<ul>'
-            '<li>Gap agent runs on <b>Groq</b> — real model, real files</li>'
+            '<li>Gap agent runs on <b>Groq · Qwen 3.8 27B</b> — real model, real files</li>'
             '<li>Jira lifecycle is <b>fully automated</b> — no manual transitions</li>'
             '<li>Fix is <b>minimal and targeted</b> — only what the finding said</li>'
             '<li>Closed by <b>reassessment</b>, not by the team marking it done</li>'
