@@ -6,7 +6,7 @@ through here. Known problems go straight to scripts. Only unknown ones reach the
 import threading
 from pathlib import Path
 
-from . import agents, checks, fix_agent, kg, llm, ollama, probe, rag, sandbox, simulation, store
+from . import agents, checks, fix_agent, jira_client, kg, llm, ollama, probe, rag, sandbox, simulation, store
 
 ANALYSIS_REPLY_TOKENS = 5000
 
@@ -162,6 +162,49 @@ def _existing(service):
     return open_rows, "\n".join(f"#{f['id']}: {f['title']}" for f in open_rows) or "None."
 
 
+def _severity_to_jira_priority(severity: str) -> str:
+    return {"blocker": "Highest", "high": "High", "medium": "Medium", "low": "Low"}.get(severity, "Medium")
+
+
+def _jira_create_gap_epic(service: dict, run_id: int) -> str | None:
+    """Create a Jira Epic for this gap run. Returns the epic key or None if Jira is unavailable."""
+    try:
+        import datetime
+        date_str = datetime.date.today().isoformat()
+        result = jira_client.create_epic(
+            summary=f"AgentReady: {service['name']} assessment — {date_str}",
+            description=f"Gap analysis run #{run_id} on {service['name']} (owned by {service['team']}).\n\nFindings are created as stories inside this epic.",
+            service_id=service["id"],
+        )
+        return result.get("key")
+    except jira_client.JiraError:
+        return None
+
+
+def _jira_create_gap_story(service: dict, finding: dict, epic_key: str | None) -> str | None:
+    """Create a Jira Story for one gap finding. Returns the story key or None."""
+    try:
+        evidence_lines = "\n".join(
+            f"  • {e.get('file', '?')}: \"{e.get('quote', '')}\"" for e in finding.get("evidence", [])
+        )
+        description = (
+            f"{finding.get('explanation', '')}\n\n"
+            f"Recommendation: {finding.get('recommendation', '')}\n\n"
+            f"Evidence:\n{evidence_lines}"
+        )
+        result = jira_client.create_story(
+            summary=f"[AgentReady] {finding['title']}",
+            description=description,
+            epic_key=epic_key,
+            service_id=service["id"],
+            labels_extra=[f"severity:{finding.get('severity','medium')}", "gap-finding",
+                          f"dimension:{finding.get('dimension','')}"],
+        )
+        return result.get("key")
+    except jira_client.JiraError:
+        return None
+
+
 def run_gap(service, run_id, settings, _source, record, totals=None):
     # Index the repo for RAG + KG before the agent starts reading files.
     rag.index_service(service["id"], service["path"])
@@ -178,7 +221,34 @@ def run_gap(service, run_id, settings, _source, record, totals=None):
     if report is None:
         return "failed", {"outcomes": [], "note": "The agent stopped without submitting a valid report."}
     outcomes = [store.record_agent_finding(service, p.model_dump(), run_id) for p in report.findings]
+
+    # Create Jira Epic + one Story per new finding
+    new_findings = [o for o in outcomes if o.get("action") == "created"]
+    if new_findings:
+        epic_key = _jira_create_gap_epic(service, run_id)
+        for outcome in new_findings:
+            finding = store.get_finding(outcome["id"])
+            if finding:
+                story_key = _jira_create_gap_story(service, finding, epic_key)
+                if story_key:
+                    store.set_finding_jira_keys(finding["id"], jira_key=story_key, jira_epic_key=epic_key)
+                    outcome["jira_key"] = story_key
+        if epic_key:
+            record({"step": 0, "tool": "jira", "note": f"Created Jira Epic {epic_key} with {len(new_findings)} stories."})
+
     return "completed", {"outcomes": outcomes}
+
+
+def _jira_transition_safe(jira_key: str | None, status: str, comment: str | None = None) -> None:
+    """Transition a Jira ticket, posting an optional comment. Silently ignores Jira errors."""
+    if not jira_key:
+        return
+    try:
+        if comment:
+            jira_client.add_comment(jira_key, comment)
+        jira_client.transition(jira_key, status)
+    except jira_client.JiraError:
+        pass
 
 
 def run_recheck(service, _run_id, settings, _source, record, totals=None):
@@ -187,16 +257,22 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
     workspace = sandbox.Workspace(service["path"])
     rows = [f for f in store.list_findings(service_id=service["id"]) if f["source"] != "script" and f["status"] != "verified"]
     for finding in rows:
+        jira_key = finding.get("jira_key")
         cited = [e for e in finding["evidence"] if e.get("kind") == "citation"]
-        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('“”"')) for e in cited)
+        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"""')) for e in cited)
         if unchanged:
             store.resolve_agent_finding(finding["id"], False, "The cited text has not changed.")
+            _jira_transition_safe(jira_key, "In Progress", "AgentReady recheck: cited text still present — gap not yet fixed.")
             outcomes.append({"id": finding["id"], "title": finding["title"], "action": "still_present", "by": "script"})
             continue
         answer = agents.recheck(settings, service["path"], finding, record, totals=totals)
         resolved_now = bool(answer and answer.status == "resolved")
         reason = answer.reason if answer else "The agent could not confirm the fix."
         store.resolve_agent_finding(finding["id"], resolved_now, reason)
+        if resolved_now:
+            _jira_transition_safe(jira_key, "Done", f"Verified closed by AgentReady recheck.\n\n{reason}")
+        else:
+            _jira_transition_safe(jira_key, "In Progress", f"AgentReady recheck: gap still present.\n\n{reason}")
         outcomes.append({"id": finding["id"], "title": finding["title"], "by": "agent", "reason": reason,
                          "action": "resolved" if resolved_now else "still_present"})
     return "completed", {"outcomes": outcomes}
@@ -206,12 +282,33 @@ def run_coding(service, _run_id, settings, _source, record, totals=None):
     task = store.coding_task(service["id"])
     acceptance = Path(store.SAMPLES) / "coding_tasks" / service["id"] / "acceptance"
     verdict = agents.coding_task(settings, service["path"], task, acceptance, record, totals=totals)
-    return ("passed" if verdict["passed"] else "failed"), {"task": task, **verdict}
+    status = "passed" if verdict["passed"] else "failed"
+    # On failure, raise a Jira story so gap agent can diagnose it
+    if status == "failed":
+        try:
+            result = jira_client.create_story(
+                summary=f"[AgentReady] Coding agent failed: {task.get('title', service['name'])}",
+                description=(
+                    f"The coding agent could not complete this task on {service['name']}.\n\n"
+                    f"Task: {task.get('description', '')}\n\n"
+                    f"Test output:\n{verdict.get('test_output', '')[-800:]}"
+                ),
+                service_id=service["id"],
+                labels_extra=["coding-failure"],
+            )
+            verdict["jira_coding_failure_key"] = result.get("key")
+            record({"step": 0, "tool": "jira", "note": f"Coding failure logged as {result.get('key')}."})
+        except jira_client.JiraError:
+            pass
+    return status, {"task": task, **verdict}
 
 
 def run_diagnose(service, run_id, settings, source, record, totals=None):
     verdict = source["result"]
     output = verdict.get("test_output", "")
+    coding_failure_key = verdict.get("jira_coding_failure_key")
+    # Transition coding failure ticket to In Progress — diagnosis starting
+    _jira_transition_safe(coding_failure_key, "In Progress", "AgentReady is diagnosing this failure.")
     check_id, dimension = probe.classify_output(output)
     if check_id:
         check = checks.CHECK_INDEX[check_id]
@@ -219,6 +316,8 @@ def run_diagnose(service, run_id, settings, source, record, totals=None):
         record({"step": 1, "tool": "run_check", "args": {"check_id": check_id}, "result": f"passed: {passed}"})
         outcome = store.add_failure_evidence(service, check_id, check[3], dimension, "blocker", check[5],
                                              f"Coding run {source['id']} failed with a known pattern.", output)
+        _jira_transition_safe(coding_failure_key, "In Review",
+                              f"Root cause identified via script check. Fix story will be created.")
         return "completed", {"route": "script", "outcomes": [outcome]}
     open_rows, listing = _existing(service)
     steps = [f"{e.get('tool')}: {str(e.get('result') or e.get('note'))[:300]}" for e in source["trace"]][-10:]
@@ -233,35 +332,62 @@ def run_diagnose(service, run_id, settings, source, record, totals=None):
     if report is None:
         return "failed", {"route": "agent", "outcomes": [], "note": "The agent stopped without submitting a valid report."}
     outcomes = [store.record_agent_finding(service, p.model_dump(), run_id) for p in report.findings]
+    # Create fix stories for each new finding, linked under the coding failure ticket's epic if any
+    new_findings = [o for o in outcomes if o.get("action") == "created"]
+    for outcome in new_findings:
+        finding = store.get_finding(outcome["id"])
+        if finding:
+            story_key = _jira_create_gap_story(service, finding, epic_key=None)
+            if story_key:
+                store.set_finding_jira_keys(finding["id"], jira_key=story_key)
+                outcome["jira_key"] = story_key
+    if new_findings:
+        fix_keys = [o.get("jira_key") for o in new_findings if o.get("jira_key")]
+        comment = f"Root cause diagnosed. Fix {'stories' if len(fix_keys) > 1 else 'story'} created: {', '.join(fix_keys)}."
+        _jira_transition_safe(coding_failure_key, "In Review", comment)
     return "completed", {"route": "agent", "outcomes": outcomes}
 
 
 def run_fix(service, run_id, settings, source, record, totals=None):
-    """Run the fix agent against one finding from a gap run."""
-    if source is None:
-        return "failed", {"note": "run_fix requires a source gap run."}
+    """Run the fix agent against open findings. Transitions Jira stories through the fix lifecycle."""
     findings = store.list_findings(service_id=service["id"])
-    # Pick the first open finding; in a real flow the caller would pass a finding_id.
     open_findings = [f for f in findings if f["status"] not in ("verified",) and f.get("source") == "agent"]
     if not open_findings:
         return "completed", {"note": "No open agent findings to fix.", "outcomes": []}
     model = settings.get("gap_model", settings.get("coding_model", ""))
     outcomes = []
     for finding in open_findings[:3]:  # cap at 3 findings per run
+        jira_key = finding.get("jira_key")
+        # Transition to In Progress — fix agent is picking this up
+        _jira_transition_safe(jira_key, "In Progress", "Fix agent is working on this.")
         result = fix_agent.run(service, finding, settings, model, record, totals=totals)
         if result:
+            # Post diff as comment and move to In Review
+            diff_text = "\n\n".join(
+                f"File: {d['file']}\n{d['diff'][:800]}" for d in result.get("diffs", [])
+            ) or "No diff available."
+            comment = (
+                f"Fix agent applied changes (confidence: {result['confidence']}).\n\n"
+                f"{result['summary']}\n\n"
+                f"Diff:\n{diff_text}\n\n"
+                f"Awaiting recheck to confirm gap is closed."
+            )
+            _jira_transition_safe(jira_key, "In Review", comment)
             outcomes.append({
                 "finding_id": finding["id"],
                 "finding_title": finding["title"],
+                "jira_key": jira_key,
                 "fixed_files": result["fixed_files"],
                 "summary": result["summary"],
                 "confidence": result["confidence"],
                 "diffs": result["diffs"],
             })
         else:
+            _jira_transition_safe(jira_key, "In Progress", "Fix agent could not produce a result — needs manual fix.")
             outcomes.append({
                 "finding_id": finding["id"],
                 "finding_title": finding["title"],
+                "jira_key": jira_key,
                 "error": "Fix agent did not produce a result.",
             })
     return "completed", {"outcomes": outcomes}

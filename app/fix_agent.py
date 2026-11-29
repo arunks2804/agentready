@@ -16,7 +16,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import llm, rag, summarizer
+from . import jira_client, llm, rag, summarizer
 
 MAX_STEPS = 12
 RESULT_LIMIT = 5000
@@ -138,6 +138,17 @@ def run(service: dict, finding: dict, settings: dict, model: str, record, totals
         "write_file": _write_file,
     }
 
+    # Optionally enrich from Jira story — the team may have added context there
+    jira_context = ""
+    jira_key = finding.get("jira_key")
+    if jira_key:
+        try:
+            story = jira_client.get_story(jira_key)
+            if story.get("description"):
+                jira_context = f"\nJira story {jira_key} additional context:\n{story['description'][:600]}\n"
+        except jira_client.JiraError:
+            pass
+
     # Build the finding summary for the prompt
     evidence_lines = []
     for ev in finding.get("evidence", []):
@@ -156,7 +167,7 @@ Evidence:
 {evidence_text}
 
 Repo path: {repo_path}
-
+{jira_context}
 Read the files, make the minimal fix, write the changed files, then call submit_fix."""
 
     messages = [

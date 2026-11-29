@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS findings (
   first_seen TEXT NOT NULL, verified_at TEXT, reopen_count INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT 'script', certainty TEXT NOT NULL DEFAULT 'confirmed',
   explanation TEXT NOT NULL DEFAULT '', closure TEXT NOT NULL DEFAULT '', agent_run_id INTEGER,
+  jira_epic_key TEXT, jira_key TEXT,
   UNIQUE (service_id, check_id));
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, finding_id INTEGER,
@@ -112,9 +113,12 @@ def init_db():
         # Migrate existing DBs that predate token-cost columns.
         for col, defn in [("prompt_tokens", "INTEGER NOT NULL DEFAULT 0"),
                           ("completion_tokens", "INTEGER NOT NULL DEFAULT 0"),
-                          ("cost_usd", "REAL NOT NULL DEFAULT 0")]:
+                          ("cost_usd", "REAL NOT NULL DEFAULT 0"),
+                          ("jira_epic_key", "TEXT"),
+                          ("jira_key", "TEXT")]:
             try:
-                conn.execute(f"ALTER TABLE agent_runs ADD COLUMN {col} {defn}")
+                tbl = "agent_runs" if col in ("prompt_tokens", "completion_tokens", "cost_usd") else "findings"
+                conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {defn}")
             except Exception:
                 pass  # column already exists
         # A run cannot survive a restart, so it is reported as interrupted rather than left spinning.
@@ -549,6 +553,20 @@ def add_failure_evidence(service, check_id, title, dimension, severity, recommen
         )
         _event(conn, service["id"], cursor.lastrowid, "found", f"{title}: found from a coding task failure")
         return {"id": cursor.lastrowid, "action": "created", "title": title}
+
+
+def set_finding_jira_keys(finding_id: int, jira_key: str | None = None, jira_epic_key: str | None = None):
+    with connect() as conn:
+        if jira_key is not None:
+            conn.execute("UPDATE findings SET jira_key=? WHERE id=?", (jira_key, finding_id))
+        if jira_epic_key is not None:
+            conn.execute("UPDATE findings SET jira_epic_key=? WHERE id=?", (jira_epic_key, finding_id))
+
+
+def get_finding(finding_id: int) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
+        return dict(row) if row else None
 
 
 def resolve_agent_finding(finding_id, resolved, reason):
