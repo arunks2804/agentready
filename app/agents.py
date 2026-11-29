@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, ValidationError
 
-from . import checks, ollama, sandbox
+from . import checks, kg, llm, rag, sandbox, summarizer
 
 RESULT_LIMIT = 5000
 MAX_REPORT_ATTEMPTS = 3
@@ -32,24 +32,32 @@ READ_TOOLS = [
     _tool("list_files", "List the repository's files.", {"path": STRING}, []),
     _tool("read_file", "Read one file.", {"path": STRING}),
     _tool("search", "Find a piece of text across the repository.", {"text": STRING}),
+    _tool("retrieve", "Retrieve relevant code and doc chunks by topic using semantic search. "
+          "Use this before read_file to find the most relevant sections first.", {"topic": STRING}),
 ]
 
 
-def run_loop(settings, model, system, prompt, tools, handlers, finish, max_steps, record, nudge=None, conclude=None):
+def run_loop(settings, model, system, prompt, tools, handlers, finish, max_steps, record, nudge=None, conclude=None, totals=None):
     """Returns the validated finish arguments, or None if the agent never finished.
 
     nudge says what is still missing when the agent stops calling tools. Once nothing
     is missing, or the steps run out, conclude asks for the structured result directly.
+    totals, if given, is a dict that accumulates {"prompt_tokens", "completion_tokens"}.
     """
     messages = [{"role": "system", "content": system}, {"role": "user", "content": prompt}]
     deadline = time.monotonic() + settings["run_budget_s"]
     for step in range(1, max_steps + 1):
+        messages = summarizer.maybe_compress(messages, settings, model, totals)
         if time.monotonic() > deadline:
             record({"step": step, "tool": None, "note": "Stopped: run time budget used up."})
             return conclude(messages, step) if conclude else None
         started = time.monotonic()
-        reply = ollama.chat(settings, model, messages, tools)
+        reply = llm.chat(settings, model, messages, tools)
         message = reply.get("message", {})
+        usage = reply.get("usage", {})
+        if totals is not None:
+            totals["prompt_tokens"] = totals.get("prompt_tokens", 0) + usage.get("prompt_tokens", 0)
+            totals["completion_tokens"] = totals.get("completion_tokens", 0) + usage.get("completion_tokens", 0)
         call_ms = round((time.monotonic() - started) * 1000)
         calls = message.get("tool_calls") or []
         messages.append({k: message[k] for k in ("role", "content", "tool_calls") if k in message})
@@ -131,7 +139,7 @@ RUN_CHECK_TOOL = _tool("run_check", f"Run one approved readiness script. Choose 
 RUN_TESTS_TOOL = _tool("run_tests", "Run the service's unit tests in an isolated copy.", {})
 
 
-def _gap_handlers(repo_path, workspace, settings):
+def _gap_handlers(repo_path, workspace, settings, service_id=None):
     def run_check(args):
         check = checks.CHECK_INDEX[args["check_id"]]
         passed, evidence = check[4](checks.Repo(repo_path))
@@ -143,15 +151,22 @@ def _gap_handlers(repo_path, workspace, settings):
             result = sandbox.run_command(work, BASELINE_TEST_COMMAND, settings["test_timeout_s"])
         return f"exit {result['code']}\n{result['output']}"
 
+    def retrieve(args):
+        topic = args.get("topic", "")
+        chunks = rag.search(service_id, topic) if service_id else []
+        chunks = kg.rerank(service_id, chunks, topic) if service_id else chunks
+        return rag.format_results(chunks) if chunks else workspace.search(topic)
+
     return {
         "list_files": lambda a: workspace.list_files(a.get("path", "")),
         "read_file": lambda a: workspace.read_file(a["path"]),
         "search": lambda a: workspace.search(a["text"]),
+        "retrieve": retrieve,
         "run_check": run_check, "run_tests": run_tests,
     }
 
 
-def gap_analysis(settings, repo_path, prompt, existing_ids, record):
+def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None, service_id=None):
     """Returns proposed findings. Citations that do not check out are sent back to the agent."""
     workspace = sandbox.Workspace(repo_path)
 
@@ -198,7 +213,11 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record):
         messages.append({"role": "user", "content": "Now give your final report. Each quote must be one line copied exactly."})
         for attempt in range(1, MAX_REPORT_ATTEMPTS + 1):
             started = time.monotonic()
-            reply = ollama.chat(settings, settings["gap_model"], messages, [], schema=Report.model_json_schema())
+            reply = llm.chat(settings, settings["gap_model"], messages, [], schema=Report.model_json_schema())
+            u = reply.get("usage", {})
+            if totals is not None:
+                totals["prompt_tokens"] = totals.get("prompt_tokens", 0) + u.get("prompt_tokens", 0)
+                totals["completion_tokens"] = totals.get("completion_tokens", 0) + u.get("completion_tokens", 0)
             content = reply.get("message", {}).get("content") or ""
             entry = {"step": step + attempt, "tool": "submit_report", "ms": round((time.monotonic() - started) * 1000)}
             try:
@@ -211,9 +230,9 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record):
         return None
 
     tools = [*READ_TOOLS, RUN_CHECK_TOOL, RUN_TESTS_TOOL, SUBMIT_TOOL]
-    handlers = _gap_handlers(repo_path, workspace, settings)
+    handlers = _gap_handlers(repo_path, workspace, settings, service_id)
     return run_loop(settings, settings["gap_model"], GAP_SYSTEM, prompt, tools, handlers,
-                    ("submit_report", finish), settings["gap_max_steps"], record, nudge=unread, conclude=conclude)
+                    ("submit_report", finish), settings["gap_max_steps"], record, nudge=unread, conclude=conclude, totals=totals)
 
 
 class Recheck(BaseModel):
@@ -221,7 +240,7 @@ class Recheck(BaseModel):
     reason: str = Field(min_length=5, max_length=600)
 
 
-def recheck(settings, repo_path, finding, record):
+def recheck(settings, repo_path, finding, record, totals=None):
     """Used only when a cited file changed, so the old quotes can no longer settle the question."""
     workspace = sandbox.Workspace(repo_path)
     cited = sorted({e["ref"] for e in finding["evidence"] if e.get("ref")})
@@ -234,7 +253,7 @@ def recheck(settings, repo_path, finding, record):
     handlers = {"read_file": lambda a: workspace.read_file(a["path"]), "search": lambda a: workspace.search(a["text"])}
     return run_loop(settings, settings["gap_model"], GAP_SYSTEM.split("Rules:")[0], prompt,
                     [*READ_TOOLS[1:], tool], handlers, ("report_recheck", Recheck.model_validate),
-                    settings["gap_max_steps"], record)
+                    settings["gap_max_steps"], record, totals=totals)
 
 
 # Coding Agent
@@ -278,7 +297,7 @@ def verify(work, acceptance_dir, original, settings):
     }
 
 
-def coding_task(settings, repo_path, task, acceptance_dir, record):
+def coding_task(settings, repo_path, task, acceptance_dir, record, totals=None):
     with tempfile.TemporaryDirectory(prefix="agentready-coding-") as tmp:
         original = sandbox.copy_repo(repo_path, Path(tmp) / "original")
         work = sandbox.copy_repo(repo_path, Path(tmp) / "work")
@@ -310,7 +329,7 @@ def coding_task(settings, repo_path, task, acceptance_dir, record):
         if guide.is_file():  # Coding agents load this file on start, which is the reason it exists.
             prompt += f"\n\nThe repository's AGENTS.md says:\n{guide.read_text(encoding='utf-8')[:sandbox.MAX_FILE_BYTES]}"
         final = run_loop(settings, settings["coding_model"], CODING_SYSTEM, prompt, CODING_TOOLS, handlers,
-                         ("finish", finish), settings["coding_max_steps"], record)
+                         ("finish", finish), settings["coding_max_steps"], record, totals=totals)
         verdict = verify(work, acceptance_dir, original, settings)
     verdict["self_report"] = final.model_dump() if final else None
     return verdict

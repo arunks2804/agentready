@@ -1,0 +1,36 @@
+app:
+  title: NovaPay Developer Portal
+  baseUrl: http://localhost:3000
+
+backend:
+  baseUrl: http://localhost:7007
+  listen:
+    port: 7007
+  auth:
+    dangerouslyDisableDefaultAuthPolicy: true
+  cors:
+    origin: http://localhost:3000
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+
+catalog:
+  rules:
+    - allow: [Component, System, API, Group, User]
+  locations:
+    # NovaPay services — AgentReady reads these catalog-info.yaml files
+    - type: file
+      target: /Users/arunsrinivas/workspace/agentready/samples/novapay/payments-service/catalog-info.yaml
+    - type: file
+      target: /Users/arunsrinivas/workspace/agentready/samples/novapay/identity-service/catalog-info.yaml
+    - type: file
+      target: /Users/arunsrinivas/workspace/agentready/samples/novapay/ledger-service/catalog-info.yaml
+    - type: file
+      target: /Users/arunsrinivas/workspace/agentready/samples/novapay/fraud-service/catalog-info.yaml
+
+auth:
+  environment: development
+  providers:
+    guest: {}
+
+organization:
+  name: NovaPay

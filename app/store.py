@@ -17,17 +17,22 @@ SAMPLES = ROOT / "samples"
 VAR = Path(os.environ.get("AGENTREADY_VAR", ROOT / "var"))
 DB_PATH = VAR / "agentready.db"
 WORKSPACES = VAR / "workspaces"
-PRIMARY_SERVICE = "notifications-service"
+PRIMARY_SERVICE = "payments-service"
 SAMPLE_TEAMS = {
-    PRIMARY_SERVICE: "team-messaging",
-    "billing-service": "team-billing",
+    "payments-service": "team-payments",
     "identity-service": "team-identity",
+    "ledger-service": "team-finance",
+    "fraud-service": "team-risk",
 }
 SHARED_TEAM = "team-developer-platform"
 SHARED_CHECKS = {"ci_config", "definition_of_done", "issue_template"}
 DEFAULT_SETTINGS = {
     "mode": "simulated",
-    "base_url": os.environ.get("OLLAMA_URL", "http://localhost:11434"), "gap_model": "", "coding_model": "",
+    "provider": os.environ.get("AGENTREADY_PROVIDER", "groq"),
+    "api_key": os.environ.get("AGENTREADY_API_KEY", ""),
+    "aws_region": os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
+    "base_url": os.environ.get("OLLAMA_URL", "http://localhost:11434"),
+    "allowed_models": [],  # empty = use all provider models; router picks per-task
     "timeout_s": 300, "run_budget_s": 1200, "num_ctx": 12288, "num_predict": 1500,
     "gap_max_steps": 10, "coding_max_steps": 14, "test_timeout_s": 30,
 }
@@ -65,8 +70,28 @@ CREATE TABLE IF NOT EXISTS traces (
 CREATE TABLE IF NOT EXISTS agent_runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, kind TEXT NOT NULL, status TEXT NOT NULL,
   model TEXT, title TEXT NOT NULL, source_run_id INTEGER, trace TEXT NOT NULL DEFAULT '[]', result TEXT NOT NULL DEFAULT '{}',
-  error TEXT, started_at TEXT NOT NULL, finished_at TEXT);
+  error TEXT, started_at TEXT NOT NULL, finished_at TEXT,
+  prompt_tokens INTEGER NOT NULL DEFAULT 0, completion_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
+CREATE VIRTUAL TABLE IF NOT EXISTS rag_index USING fts5(
+  service_id UNINDEXED,
+  file_path UNINDEXED,
+  start_line UNINDEXED,
+  end_line UNINDEXED,
+  content,
+  tokenize='porter unicode61'
+);
+CREATE TABLE IF NOT EXISTS kg_edges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  service_id TEXT NOT NULL,
+  source TEXT NOT NULL,
+  relation TEXT NOT NULL,
+  target TEXT NOT NULL,
+  file_path TEXT NOT NULL,
+  line INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS kg_edges_service ON kg_edges (service_id);
+CREATE INDEX IF NOT EXISTS kg_edges_target ON kg_edges (service_id, target);
 """
 
 
@@ -84,6 +109,14 @@ def init_db():
     VAR.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        # Migrate existing DBs that predate token-cost columns.
+        for col, defn in [("prompt_tokens", "INTEGER NOT NULL DEFAULT 0"),
+                          ("completion_tokens", "INTEGER NOT NULL DEFAULT 0"),
+                          ("cost_usd", "REAL NOT NULL DEFAULT 0")]:
+            try:
+                conn.execute(f"ALTER TABLE agent_runs ADD COLUMN {col} {defn}")
+            except Exception:
+                pass  # column already exists
         # A run cannot survive a restart, so it is reported as interrupted rather than left spinning.
         conn.execute("UPDATE agent_runs SET status='interrupted', finished_at=? WHERE status='running'", (now(),))
 
@@ -219,10 +252,21 @@ def seed():
     WORKSPACES.mkdir(parents=True, exist_ok=True)
     for service_id, team in SAMPLE_TEAMS.items():
         target = WORKSPACES / service_id
-        shutil.copytree(SAMPLES / "repos" / service_id, target)
-        register_service(service_id, service_id, team, target, "sample", assess_now=service_id != PRIMARY_SERVICE)
-    for path in sorted((SAMPLES / "traces").glob("*.json")):
-        ingest_trace(json.loads(path.read_text(encoding="utf-8")))
+        src = SAMPLES / "novapay" / service_id
+        if src.is_dir():
+            shutil.copytree(src, target)
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+        display_name = service_id.replace("-", " ").title()
+        register_service(service_id, display_name, team, target, "sample",
+                         assess_now=service_id != PRIMARY_SERVICE)
+    novapay_traces = SAMPLES / "novapay" / "traces"
+    trace_dir = novapay_traces if novapay_traces.is_dir() else SAMPLES / "traces"
+    for path in sorted(trace_dir.glob("*.json")):
+        try:
+            ingest_trace(json.loads(path.read_text(encoding="utf-8")))
+        except Exception:
+            pass
 
 
 def seed_if_empty():
@@ -418,10 +462,15 @@ def save_trace(run_id, trace):
         conn.execute("UPDATE agent_runs SET trace=? WHERE id=?", (json.dumps(trace), run_id))
 
 
-def finish_agent_run(run_id, status, result=None, error=None):
+def finish_agent_run(run_id, status, result=None, error=None,
+                     prompt_tokens=0, completion_tokens=0, cost_usd=0.0):
     with connect() as conn:
-        conn.execute("UPDATE agent_runs SET status=?, result=?, error=?, finished_at=? WHERE id=?",
-                     (status, json.dumps(result or {}), error, now(), run_id))
+        conn.execute(
+            "UPDATE agent_runs SET status=?, result=?, error=?, finished_at=?, "
+            "prompt_tokens=?, completion_tokens=?, cost_usd=? WHERE id=?",
+            (status, json.dumps(result or {}), error, now(),
+             prompt_tokens, completion_tokens, cost_usd, run_id),
+        )
 
 
 def _decode_agent_run(row):
@@ -528,6 +577,79 @@ def list_traces(service_id=None, conn=None):
         row["events"] = json.loads(row["events"])
         row["finding"] = lookup.get((row["service_id"], row["classification"]["check_id"]))
     return rows
+
+
+def get_metrics():
+    with connect() as conn:
+        runs = _rows(conn, "SELECT * FROM agent_runs ORDER BY id")
+        findings = _rows(conn, "SELECT * FROM findings")
+
+    finished = [r for r in runs if r["finished_at"]]
+    gap_runs = [r for r in runs if r["kind"] == "gap"]
+    coding_runs = [r for r in runs if r["kind"] == "coding"]
+
+    # Latency
+    latencies_ms = []
+    for r in finished:
+        try:
+            start = datetime.fromisoformat(r["started_at"])
+            end = datetime.fromisoformat(r["finished_at"])
+            latencies_ms.append(round((end - start).total_seconds() * 1000))
+        except Exception:
+            pass
+
+    # Tokens + cost
+    total_prompt = sum(r.get("prompt_tokens", 0) for r in runs)
+    total_completion = sum(r.get("completion_tokens", 0) for r in runs)
+    total_cost = sum(r.get("cost_usd", 0.0) for r in runs)
+
+    # Gap fix rate
+    gap_found = sum(1 for f in findings if f["source"] == "agent")
+    gap_fixed = sum(1 for f in findings if f["source"] == "agent" and f["status"] == "verified")
+    fix_rate = round(gap_fixed / gap_found * 100, 1) if gap_found else None
+
+    # Coding pass rate
+    coding_passed = sum(1 for r in coding_runs if r["status"] == "passed")
+    coding_rate = round(coding_passed / len(coding_runs) * 100, 1) if coding_runs else None
+
+    # Most common failure dimension from traces
+    all_traces = list_traces()
+    dim_counts: dict = {}
+    for t in all_traces:
+        d = t.get("classification", {}).get("dimension")
+        if d:
+            dim_counts[d] = dim_counts.get(d, 0) + 1
+    top_dimension = max(dim_counts, key=lambda k: dim_counts[k]) if dim_counts else None
+
+    return {
+        "runs": {"total": len(runs), "gap": len(gap_runs), "coding": len(coding_runs)},
+        "latency_ms": {
+            "median": round(statistics.median(latencies_ms)) if latencies_ms else None,
+            "p95": round(sorted(latencies_ms)[int(len(latencies_ms) * 0.95)]) if latencies_ms else None,
+            "total": sum(latencies_ms),
+        },
+        "tokens": {
+            "prompt": total_prompt,
+            "completion": total_completion,
+            "total": total_prompt + total_completion,
+        },
+        "cost_usd": {
+            "total": round(total_cost, 6),
+            "avg_per_run": round(total_cost / len(runs), 8) if runs else 0,
+        },
+        "gap": {
+            "findings_found": gap_found,
+            "findings_fixed": gap_fixed,
+            "fix_rate_pct": fix_rate,
+        },
+        "coding": {
+            "runs": len(coding_runs),
+            "passed": coding_passed,
+            "pass_rate_pct": coding_rate,
+        },
+        "top_failure_dimension": top_dimension,
+        "dimension_counts": dim_counts,
+    }
 
 
 def _rate(rows):

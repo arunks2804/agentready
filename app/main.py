@@ -10,7 +10,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import jobs, ollama, sandbox, store
+from . import eval as eval_mod
+from . import jobs, jira_client, llm, ollama, sandbox, store
 from .checks import DIMENSIONS
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
@@ -20,6 +21,15 @@ SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 @asynccontextmanager
 async def lifespan(_app):
+    # Load .env if present — keeps secrets out of env for local dev
+    env_path = Path(__file__).resolve().parent.parent / ".env"
+    if env_path.exists():
+        for line in env_path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, _, v = line.partition("=")
+                import os as _os
+                _os.environ.setdefault(k.strip(), v.strip())
     store.seed_if_empty()
     yield
 
@@ -74,20 +84,22 @@ class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mode: Literal["simulated", "real"] = "simulated"
-    base_url: str = Field(min_length=1, max_length=200)
-    gap_model: str = Field(max_length=120)
-    coding_model: str = Field(max_length=120)
-    timeout_s: int = Field(ge=10, le=600)
-    run_budget_s: int = Field(ge=30, le=3600)
-    num_ctx: int = Field(ge=2048, le=65536)
-    num_predict: int = Field(ge=128, le=8192)
-    gap_max_steps: int = Field(ge=1, le=30)
-    coding_max_steps: int = Field(ge=1, le=40)
-    test_timeout_s: int = Field(ge=5, le=120)
+    provider: str = Field(default="nvidia", max_length=20)
+    api_key: str = Field(default="", max_length=300)
+    aws_region: str = Field(default="us-east-1", max_length=50)
+    base_url: str = Field(default="http://localhost:11434", max_length=200)
+    allowed_models: list[str] = Field(default_factory=list)
+    timeout_s: int = Field(default=300, ge=10, le=600)
+    run_budget_s: int = Field(default=1200, ge=30, le=3600)
+    num_ctx: int = Field(default=12288, ge=2048, le=65536)
+    num_predict: int = Field(default=1500, ge=128, le=8192)
+    gap_max_steps: int = Field(default=10, ge=1, le=30)
+    coding_max_steps: int = Field(default=14, ge=1, le=40)
+    test_timeout_s: int = Field(default=30, ge=5, le=120)
 
 
 class AgentRunIn(BaseModel):
-    kind: Literal["gap", "recheck", "coding", "diagnose"]
+    kind: Literal["gap", "recheck", "coding", "diagnose", "fix"]
     source_run_id: int | None = None
 
 
@@ -101,6 +113,54 @@ def _require_service(service_id):
 @app.get("/api/overview")
 def get_overview():
     return store.overview()
+
+
+@app.get("/api/metrics")
+def get_metrics():
+    return store.get_metrics()
+
+
+@app.get("/api/eval/{service_id}")
+def get_eval(service_id: str):
+    _require_service(service_id)
+    findings = store.list_findings(service_id=service_id)
+    result = eval_mod.eval_from_findings(service_id, findings)
+    return {
+        "service_id": result.service_id,
+        "ground_truth_count": len(result.ground_truth),
+        "agent_findings_count": len(result.agent_findings),
+        "true_positives": len(result.found),
+        "false_negatives": len(result.missed),
+        "false_positives": len(result.hallucinated),
+        "recall": result.recall,
+        "precision": result.precision,
+        "f1": result.f1,
+        "missed_gaps": [{"id": g["id"], "title": g["title"]} for g in result.missed],
+        "hallucinated_findings": [{"title": f.get("title", "")} for f in result.hallucinated],
+    }
+
+
+@app.get("/api/eval")
+def get_eval_all():
+    services = store.list_services()
+    results = []
+    for svc in services:
+        sid = svc["id"]
+        findings = store.list_findings(service_id=sid)
+        try:
+            r = eval_mod.eval_from_findings(sid, findings)
+            results.append({
+                "service_id": sid,
+                "recall": r.recall,
+                "precision": r.precision,
+                "f1": r.f1,
+                "true_positives": len(r.found),
+                "false_negatives": len(r.missed),
+                "false_positives": len(r.hallucinated),
+            })
+        except Exception:
+            pass
+    return results
 
 
 @app.get("/api/dimensions")
@@ -149,17 +209,44 @@ def apply_fix(service_id: str, fix_id: str):
     return store.service_detail(service_id)
 
 
-@app.get("/api/ollama")
+@app.get("/api/llm")
+def get_llm():
+    return jobs.llm_status()
+
+
+@app.get("/api/jira")
+def get_jira():
+    return jira_client.status()
+
+
+@app.get("/api/jira/stories")
+def get_jira_stories(service_id: str | None = None, status: str | None = None):
+    try:
+        return jira_client.get_stories(status=status, service_id=service_id)
+    except jira_client.JiraError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.post("/api/jira/stories/{issue_key}/link")
+def link_story_to_service(issue_key: str, service_id: str):
+    try:
+        jira_client.link_service(issue_key, service_id)
+        return {"ok": True}
+    except jira_client.JiraError as e:
+        raise HTTPException(503, str(e))
+
+
+@app.get("/api/ollama")  # backward compat
 def get_ollama():
-    return jobs.ollama_status()
+    return jobs.llm_status()
 
 
 @app.put("/api/settings")
 def put_settings(body: SettingsIn):
-    if not ollama.is_local(body.base_url):
+    if body.provider == "ollama" and not ollama.is_local(body.base_url):
         raise HTTPException(422, "Ollama must run on this machine, so source code never leaves it.")
     store.save_settings(body.model_dump())
-    return jobs.ollama_status()
+    return jobs.llm_status()
 
 
 @app.post("/api/services/{service_id}/agent-runs", status_code=202)

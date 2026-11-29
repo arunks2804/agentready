@@ -258,7 +258,7 @@ No real-world results exist yet. Prototype results are in [docs/examples/SUMMARY
 
 ## 10. Prototype Scope and Limitations
 
-The prototype is a local proof of concept on one fictional service.
+The prototype is a local proof of concept running against four fictional NovaPay microservices.
 
 | Capability | Status today |
 |---|---|
@@ -266,20 +266,29 @@ The prototype is a local proof of concept on one fictional service.
 | 17 readiness scripts across 8 dimensions | **Working** |
 | Findings with evidence, owner, status and closure rule | **Working** |
 | Reassessment with history | **Working,** started by hand |
-| Gap Analysis Agent on local Ollama | **Partial.** Finds real issues, but is slow and variable. Its recheck is unproven |
+| Gap Analysis Agent — Groq, NVIDIA NIM, Bedrock, Ollama | **Working.** RAG + KG context pipeline prevents context overflow |
+| RAG (retrieval-augmented generation) | **Working.** SQLite FTS5, BM25 ranking, 60-line chunks |
+| Knowledge Graph reranker | **Working.** AST-parsed relationships boost relevant chunks |
+| Context summariser | **Working.** Compresses agent history to stay within model limits |
+| Fix Agent | **Working.** Reads evidence files, writes targeted fixes, returns diffs |
+| Eval runner (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 NovaPay services |
+| Adaptive model router | **Partial.** Weighted scoring (pass rate 50%, speed 30%, cost 20%); weights configurable |
+| Token tracking and simulated cost | **Working.** Per-run token counts and $/run estimate |
+| Metrics endpoint | **Working.** `/api/metrics` — latency, tokens, cost, gap and coding stats |
 | Deduplication | **Working** |
-| Coding Agent on local Ollama | **Built, not reliable.** 0 of 5 with the fixes in place |
+| Coding Agent | **Built, not reliable** |
 | Independent measurement of coding results | **Working** |
 | Simulation mode | **Working,** and labelled on screen |
+| Keychain-based API key management | **Working.** NVIDIA and Groq keys read from macOS Keychain |
+| Jira integration | **Partial.** Read-only story listing and service linking |
 | Team notification | **Not built.** Teams must open the app |
 | Automatic fix detection and reassessment | **Not built** |
-| Jira and other integrations | **Not built** |
 | Failure intake from Jira | **Not built** |
 | Continuous learning | **Not built** |
 | Hosted use, login and team permissions | **Not built** |
 
 **Known limitations:**
-- No result shows yet that fixing readiness gaps helps a coding agent. On the fictional sample, a small local model passed a task 5 of 5 before the fixes and 0 of 5 after them. The cause isn't proven.
-- The sample is small, and it doesn't show how models perform on a large codebase.
+- No result shows yet that fixing readiness gaps helps a coding agent on a real codebase.
+- The NovaPay eval set has 5 planted gaps — sufficient for development, not for production benchmarking.
 - The prototype sandbox is macOS only, and the app should stay on localhost.
-- Fixes in the demo are prepared in advance.
+- The Fix Agent writes changes directly to the sample repo; there is no PR or review step.

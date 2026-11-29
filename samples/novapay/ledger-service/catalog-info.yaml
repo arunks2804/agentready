@@ -1,0 +1,22 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ledger-service
+  description: Double-entry transaction ledger — every payment and refund recorded
+  annotations:
+    agentready.io/service-id: ledger-service
+    agentready.io/coding-agent-tier: "1"
+    agentready.io/jira-project: AG
+    agentready.io/jira-label: service:ledger-service
+  tags:
+    - ledger
+    - finance
+    - python
+    - tier-1
+spec:
+  type: service
+  lifecycle: production
+  owner: team-finance
+  system: novapay
+  providesApis:
+    - ledger-api

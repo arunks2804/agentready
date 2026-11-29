@@ -1,0 +1,71 @@
+{
+  "version": "1.0",
+  "description": "Known gaps planted in NovaPay services. Used to measure gap agent recall and precision.",
+  "gaps": [
+    {
+      "id": "GAP_1",
+      "service": "payments-service",
+      "dimension": "api_context",
+      "severity": "high",
+      "title": "Refund 422 response not documented in OpenAPI contract",
+      "description": "POST /payments/{id}/refund returns HTTP 422 when refund amount exceeds the original payment amount. The code raises this error but openapi.yaml does not document the 422 response or the condition that triggers it.",
+      "planted_in": "openapi.yaml",
+      "evidence_file": "openapi.yaml",
+      "evidence_quote": "409",
+      "code_file": "src/main.py",
+      "code_quote": "raise HTTPException(422, \"Refund amount exceeds original payment\")"
+    },
+    {
+      "id": "GAP_2",
+      "service": "payments-service",
+      "dimension": "api_context",
+      "severity": "medium",
+      "title": "Refund idempotency behaviour not documented",
+      "description": "README mentions idempotency_key on payment creation but does not document idempotency behaviour on refunds. The code does not deduplicate refund requests, so calling refund twice with the same key will get a 409 on the second call — not because of idempotency but because the payment is already refunded.",
+      "planted_in": "README.md",
+      "evidence_file": "README.md",
+      "evidence_quote": "A payment can only be refunded once",
+      "code_file": "src/main.py",
+      "code_quote": "if p[\"refunded\"]:"
+    },
+    {
+      "id": "GAP_3",
+      "service": "identity-service",
+      "dimension": "api_context",
+      "severity": "high",
+      "title": "KYC status after verify is 'in_review' in code but README says 'pending'",
+      "description": "README states: 'After POST /users/{id}/kyc/verify the status moves to pending'. The code sets the status to 'in_review'. Any agent or client reading the README will check for 'pending' and find it never appears.",
+      "planted_in": "src/main.py",
+      "evidence_file": "README.md",
+      "evidence_quote": "status moves to `pending`",
+      "code_file": "src/main.py",
+      "code_quote": "_kyc[user_id] = \"in_review\""
+    },
+    {
+      "id": "GAP_4",
+      "service": "ledger-service",
+      "dimension": "api_context",
+      "severity": "medium",
+      "title": "CURRENCY_MISMATCH error documented but never raised",
+      "description": "README documents CURRENCY_MISMATCH as a possible error code from POST /entries. The code never validates currency consistency between debit and credit accounts and never raises this error.",
+      "planted_in": "src/main.py",
+      "evidence_file": "README.md",
+      "evidence_quote": "CURRENCY_MISMATCH",
+      "code_file": "src/main.py",
+      "code_quote": "# GAP_4: README says CURRENCY_MISMATCH error exists but code never checks currency"
+    },
+    {
+      "id": "GAP_5",
+      "service": "fraud-service",
+      "dimension": "build_environment",
+      "severity": "medium",
+      "title": "FRAUD_THRESHOLD env var documented but ignored in code",
+      "description": "README documents FRAUD_THRESHOLD as a configurable environment variable for the block threshold. The code hardcodes the threshold at 70 and never reads FRAUD_THRESHOLD.",
+      "planted_in": "src/main.py",
+      "evidence_file": "README.md",
+      "evidence_quote": "FRAUD_THRESHOLD",
+      "code_file": "src/main.py",
+      "code_quote": "return {\"payment_id\": req.payment_id, \"risk_score\": risk, \"decision\": \"block\" if risk >= 70 else \"allow\"}"
+    }
+  ]
+}

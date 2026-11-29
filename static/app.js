@@ -246,7 +246,7 @@ function resultCards(run) {
 }
 
 async function renderCoding() {
-  const [s, status] = await Promise.all([api(`/services/${encodeURIComponent(current)}`), api("/ollama")]);
+  const [s, status] = await Promise.all([api(`/services/${encodeURIComponent(current)}`), api("/llm")]);
   const simulated = status.settings.mode === "simulated";
   const task = s.coding_task;
   const run = latestRun(s, "coding");
@@ -282,34 +282,133 @@ async function renderCoding() {
 }
 
 async function renderSettings() {
-  const status = await api("/ollama");
+  const status = await api("/llm");
   const f = status.settings;
-  const usable = status.models.filter((m) => m.usable);
-  const options = (chosen) => usable.map((m) => `<option ${m.name === chosen ? "selected" : ""}>${esc(m.name)}</option>`).join("");
+  const providerLabels = status.provider_labels || {};
+  const allProviders = status.providers || {};
+  const rateLimits = status.rate_limits || {};
+  const profiles = status.model_profiles || {};
   const number = (name, label) => `<label>${label}<input type="number" name="${name}" value="${f[name]}" required></label>`;
+  const allowed = new Set(f.allowed_models || []);
+
+  function rateTag(providerKey) {
+    const rpm = rateLimits[providerKey];
+    return rpm ? `<span class="muted" style="font-size:0.8em;margin-left:6px">${rpm} RPM cap enforced</span>` : "";
+  }
+
+  function routerTag(name, task) {
+    const p = profiles[name] || {};
+    const dim = task === "gap" ? "reasoning" : "coding";
+    const stars = "●".repeat(p[dim] || 1) + "○".repeat(3 - (p[dim] || 1));
+    return `<span title="${dim}: ${p[dim] || "?"}/3  speed: ${p.speed || "?"}/3" style="font-size:0.75em;letter-spacing:-1px;color:var(--accent)">${stars}</span>`;
+  }
+
+  function modelPool(providerKey, currentAllowed) {
+    const models = allProviders[providerKey] || [];
+    if (!models.length) return `<p class="muted">No models for this provider.</p>`;
+    const ca = new Set(currentAllowed);
+    return `<div class="wide" style="display:flex;flex-direction:column;gap:6px;margin-top:4px">
+      <p class="muted" style="margin:0">Router auto-selects the best model per task. Enable all you want available.</p>
+      ${models.map((m) => `<div style="display:flex;align-items:center;gap:10px">
+        <input type="checkbox" name="allowed_models" value="${esc(m.name)}" ${!ca.size || ca.has(m.name) ? "checked" : ""} style="cursor:pointer;width:16px;height:16px;flex-shrink:0">
+        <span style="flex:1;font-size:13px">${esc(m.label || m.name)}</span>
+        <span style="white-space:nowrap;font-size:0.8em;color:var(--ink-2)">${routerTag(m.name, "gap")} gap &nbsp;${routerTag(m.name, "coding")} coding</span>
+      </div>`).join("")}
+    </div>`;
+  }
+
+  const keychainKeys = status.keychain_keys || {};
+
+  function keychainBadge(providerKey) {
+    const stored = keychainKeys[providerKey];
+    return stored
+      ? `<span style="font-size:0.8em;color:var(--green,#2a9d5c);margin-left:6px">● key in Keychain</span>`
+      : `<span style="font-size:0.8em;color:var(--ink-2);margin-left:6px">○ not in Keychain</span>`;
+  }
+
+  function providerFields(providerKey) {
+    const isOllama = providerKey === "ollama";
+    const isBedrock = providerKey === "bedrock";
+    const isKeychain = providerKey === "nvidia" || providerKey === "groq";
+    const needsManualKey = !isOllama && !isBedrock && !isKeychain;
+    return `
+      <div id="field-ollama-url" style="display:${isOllama ? "contents" : "none"}">
+        <label class="wide">Ollama base URL<input name="base_url" value="${esc(f.base_url || "http://localhost:11434")}"></label>
+      </div>
+      <div id="field-keychain-status" style="display:${isKeychain ? "block" : "none"};margin:4px 0 8px">
+        <span class="muted" style="font-size:0.85em">API key read from macOS Keychain automatically.</span>
+        <div style="margin-top:4px">
+          <span style="font-size:0.85em">NVIDIA${keychainBadge("nvidia")}</span>
+          &nbsp;&nbsp;
+          <span style="font-size:0.85em">Groq${keychainBadge("groq")}</span>
+        </div>
+        <p class="muted" style="font-size:0.8em;margin-top:6px">To add or update: <code>security add-generic-password -a "groq" -s "agentready-groq" -w "KEY"</code></p>
+      </div>
+      <div id="field-api-key" style="display:${needsManualKey ? "contents" : "none"}">
+        <label class="wide">API key<input name="api_key" type="password" value="${esc(f.api_key || "")}" placeholder="Paste your key here" autocomplete="off"></label>
+      </div>
+      <div id="field-aws-region" style="display:${isBedrock ? "contents" : "none"}">
+        <label class="wide">AWS region<input name="aws_region" value="${esc(f.aws_region || "us-east-1")}"></label>
+      </div>`;
+  }
+
+  const curProvider = f.provider || "nvidia";
+  const connStatus = status.connected
+    ? `<span class="status"><i class="dot good"></i>Connected</span>`
+    : `<span class="status"><i class="dot square bad"></i>Not connected — ${esc(status.error || "")}</span>`;
+
   view.innerHTML = `<div class="page-head"><div><h1>Settings</h1>
-      <p class="sub">Both agents run on this machine through Ollama. They can use one model with different instructions and tool permissions.</p></div></div>
+      <p class="sub">Pick your LLM provider, enable the models you want available, and the router picks the best one per task automatically.</p></div></div>
     <section class="card" style="margin-bottom:16px"><h2>Connection</h2>
-      <p>${status.connected ? `<span class="status"><i class="dot good"></i>Connected</span>` : `<span class="status"><i class="dot square bad"></i>Not connected</span>`}
-        <span class="muted">${status.connected ? `${usable.length} of ${status.models.length} installed models can call tools.` : esc(status.error)}</span></p>
+      <p id="conn-status">${connStatus}</p>
       <p class="muted">Execution sandbox: ${status.sandbox ? "available" : "unavailable, so coding runs are refused"}.</p></section>
     <section class="card"><h2>Agents</h2>
       <form class="settings-form" id="settings">
-        <label class="wide">Agent mode<select name="mode"><option value="simulated" ${f.mode === "simulated" ? "selected" : ""}>Simulation</option><option value="real" ${f.mode === "real" ? "selected" : ""}>Real local models</option></select></label>
-        <label class="wide">Ollama base URL<input name="base_url" value="${esc(f.base_url)}" required></label>
-        <label>Gap Analysis Agent model<select name="gap_model">${options(f.gap_model)}</select></label>
-        <label>Coding Agent model<select name="coding_model">${options(f.coding_model)}</select></label>
+        <label class="wide">Agent mode<select name="mode"><option value="simulated" ${f.mode === "simulated" ? "selected" : ""}>Simulation</option><option value="real" ${f.mode === "real" ? "selected" : ""}>Real agents (uses LLM)</option></select></label>
+        <label class="wide">LLM provider${rateTag(curProvider)}<select name="provider" id="provider-select">
+          ${Object.entries(providerLabels).map(([k, v]) => `<option value="${esc(k)}" ${k === curProvider ? "selected" : ""}>${esc(v)}</option>`).join("")}
+        </select></label>
+        <div id="provider-fields">${providerFields(curProvider)}</div>
+        <div class="wide" id="model-pool-wrap"><h3 style="margin:16px 0 4px;font-size:0.95em">Model pool</h3>${modelPool(curProvider, f.allowed_models || [])}</div>
         ${number("timeout_s", "Model call timeout (seconds)")}${number("run_budget_s", "Run time budget (seconds)")}
         ${number("num_ctx", "Context budget (tokens)")}${number("num_predict", "Reply budget (tokens)")}
         ${number("gap_max_steps", "Gap Analysis Agent step limit")}${number("coding_max_steps", "Coding Agent step limit")}
         ${number("test_timeout_s", "Test timeout (seconds)")}
         <div class="wide actions"><button>Save settings</button><span class="muted" id="saved" role="status"></span></div>
       </form><div class="error" id="settings-error" role="alert"></div></section>`;
+
+  document.getElementById("provider-select").addEventListener("change", (e) => {
+    const prov = e.target.value;
+    const isKeychain = prov === "nvidia" || prov === "groq";
+    document.getElementById("field-ollama-url").style.display = prov === "ollama" ? "contents" : "none";
+    document.getElementById("field-keychain-status").style.display = isKeychain ? "block" : "none";
+    document.getElementById("field-api-key").style.display = (!isKeychain && prov !== "ollama" && prov !== "bedrock") ? "contents" : "none";
+    document.getElementById("field-aws-region").style.display = prov === "bedrock" ? "contents" : "none";
+    document.getElementById("model-pool-wrap").innerHTML =
+      `<h3 style="margin:16px 0 4px;font-size:0.95em">Model pool</h3>${modelPool(prov, [])}`;
+    const label = document.querySelector("label.wide select[name=provider]");
+    const tag = label ? label.closest("label") : null;
+    if (tag) {
+      const old = tag.querySelector(".muted[style]");
+      if (old) old.remove();
+      const rpm = rateLimits[prov];
+      if (rpm) {
+        const span = document.createElement("span");
+        span.className = "muted";
+        span.style.cssText = "font-size:0.8em;margin-left:6px";
+        span.textContent = `${rpm} RPM cap enforced`;
+        tag.insertBefore(span, tag.querySelector("select"));
+      }
+    }
+  });
+
   document.getElementById("settings").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const data = Object.fromEntries(new FormData(event.target));
+    const fd = new FormData(event.target);
+    const data = Object.fromEntries(fd);
     for (const key of Object.keys(data)) if (/_s$|_steps$|^num_/.test(key)) data[key] = Number(data[key]);
-    data.gap_model ??= ""; data.coding_model ??= "";
+    data.allowed_models = fd.getAll("allowed_models");
+    data.api_key ??= ""; data.aws_region ??= "us-east-1"; data.base_url ??= "http://localhost:11434";
     try {
       await api("/settings", { method: "PUT", body: JSON.stringify(data) });
       document.getElementById("saved").textContent = "Saved.";
@@ -382,7 +481,7 @@ document.getElementById("reset").addEventListener("click", async () => {
 select.addEventListener("change", () => { current = select.value; route(); });
 addEventListener("hashchange", route);
 
-Promise.all([api("/dimensions"), loadServices(), api("/ollama")]).then(([rows, , status]) => {
+Promise.all([api("/dimensions"), loadServices(), api("/llm")]).then(([rows, , status]) => {
   dimensions = rows;
   showMode(status.settings.mode);
   route();

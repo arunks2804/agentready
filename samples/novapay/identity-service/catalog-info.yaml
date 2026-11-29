@@ -1,0 +1,23 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: identity-service
+  description: Authentication and KYC verification for NovaPay users
+  annotations:
+    agentready.io/service-id: identity-service
+    agentready.io/coding-agent-tier: "2"
+    agentready.io/jira-project: AG
+    agentready.io/jira-label: service:identity-service
+  tags:
+    - identity
+    - auth
+    - kyc
+    - python
+    - tier-2
+spec:
+  type: service
+  lifecycle: production
+  owner: team-identity
+  system: novapay
+  providesApis:
+    - identity-api

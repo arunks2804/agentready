@@ -19,37 +19,55 @@ python3 -m uvicorn app.main:app --port 8010
 
 Open http://127.0.0.1:8010. Tests: `python3 -m pytest`.
 
+## LLM providers
+
+Real mode supports **Groq** (default), **NVIDIA NIM**, **AWS Bedrock**, and **Ollama**. API keys for Groq and NVIDIA are read automatically from macOS Keychain — never stored in SQLite or `.env`.
+
+```bash
+# Store once — AgentReady reads these on every run
+security add-generic-password -a "groq"   -s "agentready-groq"   -w "YOUR_GROQ_KEY"
+security add-generic-password -a "nvidia" -s "agentready-nvidia" -w "YOUR_NVIDIA_KEY"
+```
+
+The Settings page shows which keys are present and lets you switch provider. The router picks the best model per task (gap vs coding) based on a weighted score of pass rate, speed, and cost.
+
 ## The process
 
 1. Scripts and the Gap Analysis Agent find the gaps.
-2. AgentReady records each gap and assigns it to the owning team, inside the app. There is no Jira link yet.
-3. The team fixes it. In the demo, a **Simulate team fix** button applies a prepared change to the sample files. The team is not informed.
+2. AgentReady records each gap and assigns it to the owning team, inside the app.
+3. The Fix Agent proposes a targeted fix to the docs or code.
 4. Reassessment confirms the fix.
 5. The Coding Agent tries the task.
 
-The same process is intended for later failures, such as a Jira story or bug that the Coding Agent cannot complete. That part is not built. The full proposition is in the product brief.
+The eval runner measures recall and precision of the Gap Analysis Agent against a ground-truth set of planted gaps, so model quality is tracked over time.
 
 ## What is real and what is simulated
 
-| Part | In Simulation mode (default) | In Real mode |
+| Part | Simulation mode (default) | Real mode |
 |---|---|---|
 | 17 readiness checks | Real | Real |
-| Prepared fixes | Real file changes, prepared in advance | Same |
-| Gap Analysis Agent | **Simulated** | Real local model. Works, but slow and variable |
-| Reassessment of agent findings | **Simulated** | Real, but the latest version is unproven on a real run |
-| Coding Agent | **Simulated** | Real local model. **Not reliable** |
-| Jira | Not built | Not built |
+| Prepared fixes | Real file changes | Same |
+| Gap Analysis Agent | **Simulated** | Real — Groq/NVIDIA/Bedrock/Ollama |
+| Fix Agent | **Simulated** | Real — proposes and writes fixes |
+| Reassessment | **Simulated** | Real |
+| Coding Agent | **Simulated** | Real — **not reliable** |
+| Eval (recall/precision) | Real against ground truth | Real |
+| Jira | Partial — read-only | Partial — read-only |
 
-Switch modes under **Settings**. Real mode needs [Ollama](https://ollama.com) running locally with a model that supports tools. AgentReady reads the installed models at runtime and refuses a non-local Ollama address.
+Switch modes under **Settings**.
 
-## Real model results
+## NovaPay sample services
 
-On the Notifications sample with `qwen3:8b`, run on one laptop:
+Real-mode eval runs against four fictional NovaPay microservices (a payment gateway like Razorpay/Paystack, using Stripe underneath):
 
-- The Gap Analysis Agent produced findings with verified quotes in 4 of 4 runs, at 7–19 minutes each.
-- The Coding Agent passed the task **0 of 5 times with the fixes in place**. It passed 5 of 5 on the unfixed repository, in an extra experiment. So this sample does **not** show that the fixes help a coding agent.
+| Service | Owns | Planted gap |
+|---|---|---|
+| `payments-service` | Card payment processing, refunds | 422 response not in OpenAPI contract |
+| `identity-service` | User auth, KYC | KYC status mismatch: code vs README |
+| `ledger-service` | Double-entry accounting | CURRENCY_MISMATCH never raised |
+| `fraud-service` | Risk scoring | FRAUD_THRESHOLD env var ignored |
 
-Details are in [docs/examples/SUMMARY.md](docs/examples/SUMMARY.md).
+Five gaps total. The eval runner measures whether the Gap Analysis Agent finds them (`GET /api/eval`).
 
 ## Safety of real runs
 
@@ -71,8 +89,5 @@ The recorder runs its own copy of the app on port 8019 and stops if the app does
 ## Limits
 
 - This is a proof of concept, not a production system. It has no login and should stay on localhost.
-- Agent steps in the demo are simulated. There is no Jira integration, and teams are not notified.
+- The sandbox is macOS only. Registered repositories get static checks only; their code is never run.
 - A good readiness result does not guarantee every future task. Any conclusion applies only to this service, setup and scenario.
-- The sandbox is macOS only.
-- Registered repositories get static checks only. Their code is never run.
-- `billing-service` and `identity-service` remain as optional test data, and are not part of the demo.

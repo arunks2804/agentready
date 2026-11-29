@@ -40,14 +40,14 @@ def blocked_reason(service, kind):
     return None
 
 
-def run_gap(service, run_id, _settings, _source, record):
+def run_gap(service, run_id, _settings, _source, record, totals=None):
     data = _data(service)["gap"]
     _play(data["trace"], record)
     proposals = [{**p, "provenance": "simulated"} for p in data["findings"]]
     return "completed", {"simulated": True, "outcomes": [store.record_agent_finding(service, p, run_id) for p in proposals]}
 
 
-def run_recheck(service, _run_id, _settings, _source, record):
+def run_recheck(service, _run_id, _settings, _source, record, totals=None):
     applied = _applied(service)
     outcomes = []
     rows = [f for f in store.list_findings(service_id=service["id"]) if f["source"] != "script" and f["status"] != "verified"]
@@ -60,7 +60,7 @@ def run_recheck(service, _run_id, _settings, _source, record):
     return "completed", {"simulated": True, "outcomes": outcomes}
 
 
-def run_coding(service, _run_id, _settings, _source, record):
+def run_coding(service, _run_id, _settings, _source, record, totals=None):
     data = _data(service)["coding"]
     _play(data["trace"], record)
     return "passed", {"simulated": True, **data["result"]}
