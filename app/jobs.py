@@ -258,6 +258,8 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
     rows = [f for f in store.list_findings(service_id=service["id"]) if f["source"] != "script" and f["status"] != "verified"]
     for finding in rows:
         jira_key = finding.get("jira_key")
+        # Mark QA underway before we examine the finding
+        _jira_transition_safe(jira_key, "QA in Progress", "AgentReady recheck started.")
         cited = [e for e in finding["evidence"] if e.get("kind") == "citation"]
         unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"""')) for e in cited)
         if unchanged:
@@ -270,7 +272,7 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
         reason = answer.reason if answer else "The agent could not confirm the fix."
         store.resolve_agent_finding(finding["id"], resolved_now, reason)
         if resolved_now:
-            _jira_transition_safe(jira_key, "Done", f"Verified closed by AgentReady recheck.\n\n{reason}")
+            _jira_transition_safe(jira_key, "Accepted", f"Verified closed by AgentReady recheck.\n\n{reason}")
         else:
             _jira_transition_safe(jira_key, "In Progress", f"AgentReady recheck: gap still present.\n\n{reason}")
         outcomes.append({"id": finding["id"], "title": finding["title"], "by": "agent", "reason": reason,
@@ -372,7 +374,7 @@ def run_fix(service, run_id, settings, source, record, totals=None):
                 f"Diff:\n{diff_text}\n\n"
                 f"Awaiting recheck to confirm gap is closed."
             )
-            _jira_transition_safe(jira_key, "In Review", comment)
+            _jira_transition_safe(jira_key, "Dev Complete", comment)
             outcomes.append({
                 "finding_id": finding["id"],
                 "finding_title": finding["title"],

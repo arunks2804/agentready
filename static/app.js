@@ -204,9 +204,13 @@ async function renderFindings() {
   const closed = s.findings.filter((f) => f.status === "verified");
   const active = s.agent_runs.find((r) => r.status === "running");
   const teams = [...new Set(open.map((f) => f.owner_team))].sort();
+  const hasOpenAgent = open.some((f) => f.source !== "script");
   view.innerHTML = `<div class="page-head"><div><div class="eyebrow">${esc(s.name)}</div><h1>Findings</h1>
       <p class="sub">One finding per root cause. A team can apply a fix, but only a reassessment can close a finding.</p></div>
-      <div class="page-actions"><a href="#/"><button tabindex="-1">Reassess on Readiness page</button></a></div></div>
+      <div class="page-actions">
+        ${hasOpenAgent && !active ? `<button class="ghost" id="run-fix">Run Fix Agent</button>` : ""}
+        <a href="#/"><button tabindex="-1">Reassess on Readiness page</button></a>
+      </div></div>
     ${runningBanner(active)}
     ${teams.map((team) => {
       const rows = open.filter((f) => f.owner_team === team);
@@ -214,6 +218,9 @@ async function renderFindings() {
     }).join("") || `<section class="card"><p class="muted">No open findings.</p></section>`}
     ${closed.length ? `<section class="card"><h2>Closed (${closed.length})</h2><p class="muted">Proved by reassessment.</p>
       ${closed.map((f) => `<div class="check-row"><span class="check-mark ok">✓</span><div>${esc(f.title)}<div class="muted">${esc(f.owner_team)}</div></div></div>`).join("")}</section>` : ""}`;
+  document.getElementById("run-fix")?.addEventListener("click", async () => {
+    try { await startAgent("fix"); renderFindings(); } catch (error) { showError(error); }
+  });
   bindFixes(renderFindings);
   watch(active, renderFindings);
 }
