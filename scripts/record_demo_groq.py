@@ -5,27 +5,20 @@ Gap agent finds gaps → Jira Epic + Stories created (To Do) →
 Fix agent patches files → Jira moves to Dev Complete →
 Recheck validates fix → Jira moves to Accepted.
 
+Jira scenes use the Python API (Keychain auth) to fetch live ticket data and
+display it as a styled slide — no browser sign-in required.
+
 Usage:
-    # First time — sign in to Jira and save the session
-    python scripts/record_demo_groq.py --save-auth
-
-    # Record the demo
-    python scripts/record_demo_groq.py
-
-    # Watch the browser while recording
-    python scripts/record_demo_groq.py --headed
-
-    # Dry-run (no audio, no video)
-    python scripts/record_demo_groq.py --no-video
-
-Output: docs/demo/agentready-groq-demo.mp4
+    python scripts/record_demo_groq.py              # -> docs/demo/agentready-groq-demo.mp4
+    python scripts/record_demo_groq.py --headed     # watch the browser
+    python scripts/record_demo_groq.py --no-video   # dry-run, no audio or video
 """
 from __future__ import annotations
 
 import argparse
+import html as htmllib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -33,38 +26,37 @@ import time
 import urllib.request
 from pathlib import Path
 
-from playwright.sync_api import Page, sync_playwright
-
-# Reuse the shared infrastructure from the original demo
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from scripts.record_demo import (  # noqa: E402
-    AUDIO, OVERLAY_JS, Demo, Narrator, Scene, caption_chunks, expect, mux,
-)
+from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts.record_demo import (  # noqa: E402
+    AUDIO, Demo, Narrator, Scene, expect, mux,
+)
+
 OUT = ROOT / "docs" / "demo"
 PORT = 8020
 BASE = f"http://127.0.0.1:{PORT}"
-
+SERVICE_ID = "payments-service"
 JIRA_BASE = "https://arunksrinivas.atlassian.net"
 JIRA_PROJECT = "AG"
-SERVICE_ID = "payments-service"
-JIRA_AUTH_FILE = ROOT / "var" / "jira_auth.json"
-
-AGENT_TIMEOUT_MS = 600_000  # 10 minutes — Groq rate-limits, give plenty of room
+AGENT_TIMEOUT_MS = 600_000  # 10 minutes
 
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
+# ── Local API helpers ─────────────────────────────────────────────────────────
 
 def _api(path: str) -> dict:
-    """Call the local AgentReady API and return parsed JSON."""
-    url = f"{BASE}/api{path}"
-    with urllib.request.urlopen(url, timeout=10) as r:
+    with urllib.request.urlopen(f"{BASE}/api{path}", timeout=10) as r:
         return json.loads(r.read())
 
 
+def _latest_run(service_id: str, kind: str) -> dict | None:
+    runs = _api(f"/services/{service_id}/agent-runs")
+    return next((r for r in runs if r["kind"] == kind), None)
+
+
 def _wait_for_run(run_id: int, label: str) -> dict:
-    """Poll until the run finishes; return the run dict."""
     for _ in range(AGENT_TIMEOUT_MS // 2000):
         run = _api(f"/agent-runs/{run_id}")
         if run["status"] not in ("running", "queued"):
@@ -73,19 +65,9 @@ def _wait_for_run(run_id: int, label: str) -> dict:
     raise RuntimeError(f"{label} did not finish within timeout")
 
 
-def _latest_run_id(service_id: str, kind: str) -> int | None:
-    runs = _api(f"/services/{service_id}/agent-runs")
-    for r in runs:
-        if r["kind"] == kind:
-            return r["id"]
-    return None
-
-
 def _jira_keys_from_run(run: dict) -> tuple[str | None, list[str]]:
-    """Return (epic_key, [story_key, ...]) from a completed gap run."""
     outcomes = (run.get("result") or {}).get("outcomes", [])
-    epic = None
-    stories = []
+    epic, stories = None, []
     for o in outcomes:
         if o.get("jira_epic_key") and not epic:
             epic = o["jira_epic_key"]
@@ -94,51 +76,122 @@ def _jira_keys_from_run(run: dict) -> tuple[str | None, list[str]]:
     return epic, stories
 
 
-# ── Jira auth ─────────────────────────────────────────────────────────────────
+# ── Jira API (Python, Keychain auth) ─────────────────────────────────────────
 
-def save_jira_auth() -> None:
-    """Open a headed browser, navigate to Jira, wait for the user to sign in, save session."""
-    print("Opening Jira in a headed browser. Sign in, then press Enter here.")
-    with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            str(ROOT / "var" / "jira-profile"),
-            headless=False,
-            viewport={"width": 1920, "height": 1080},
-            args=["--window-size=1920,1080"],
-        )
-        page = ctx.new_page()
-        page.goto(f"{JIRA_BASE}/browse/{JIRA_PROJECT}")
-        input("Press Enter once you are signed in to Jira and can see the project board…")
-        ctx.storage_state(path=str(JIRA_AUTH_FILE))
-        ctx.close()
-    print(f"Session saved to {JIRA_AUTH_FILE}")
+def _jira_story(key: str) -> dict | None:
+    try:
+        sys.path.insert(0, str(ROOT))
+        from app import jira_client
+        return jira_client.get_story(key)
+    except Exception:
+        return None
 
 
-# ── Jira navigation helpers ───────────────────────────────────────────────────
-
-def _jira_navigate(page: Page, demo: Demo, issue_key: str, wait_text: str) -> None:
-    """Navigate the page to a Jira issue and wait for it to load."""
-    url = f"{JIRA_BASE}/browse/{issue_key}"
-    page.goto(url, wait_until="domcontentloaded", timeout=30_000)
-    page.wait_for_timeout(2000)
-    # Scroll to show the issue details
-    page.evaluate("() => window.scrollTo(0, 0)")
-    page.wait_for_timeout(500)
-
-
-def _jira_show_epic(page: Page, demo: Demo, epic_key: str) -> None:
-    _jira_navigate(page, demo, epic_key, epic_key)
-    # Highlight the epic key in the page
-    page.evaluate("""k => {
-        const el = [...document.querySelectorAll('*')].find(e => e.children.length === 0 && e.textContent.trim() === k);
-        if (el) el.scrollIntoView({block: 'center'});
-    }""", epic_key)
-    page.wait_for_timeout(1000)
+def _jira_comments(key: str) -> list[str]:
+    try:
+        from app import jira_client
+        creds = jira_client._creds()
+        result = jira_client._req("GET", f"/issue/{key}/comment?maxResults=5")
+        texts = []
+        for c in result.get("comments", []):
+            body = c.get("body") or {}
+            text = ""
+            for block in (body.get("content") or []):
+                for inline in (block.get("content") or []):
+                    if inline.get("type") == "text":
+                        text += inline.get("text", "")
+            if text.strip():
+                texts.append(text.strip()[:600])
+        return texts
+    except Exception:
+        return []
 
 
-def _jira_show_story(page: Page, demo: Demo, story_key: str, expected_status: str) -> None:
-    _jira_navigate(page, demo, story_key, story_key)
-    page.wait_for_timeout(1500)
+# ── Jira slide builders ───────────────────────────────────────────────────────
+
+_STATUS_COLORS = {
+    "To Do": ("#DFE1E6", "#42526E"),
+    "In Progress": ("#DEEBFF", "#0052CC"),
+    "Dev Complete": ("#E3FCEF", "#006644"),
+    "QA in Progress": ("#EAE6FF", "#403294"),
+    "Accepted": ("#E3FCEF", "#006644"),
+    "Done": ("#E3FCEF", "#006644"),
+}
+
+
+def _status_badge(status: str) -> str:
+    bg, fg = _STATUS_COLORS.get(status, ("#DFE1E6", "#42526E"))
+    return (f'<span style="background:{bg};color:{fg};padding:3px 10px;border-radius:3px;'
+            f'font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em">'
+            f'{htmllib.escape(status)}</span>')
+
+
+def _jira_ticket_slide(key: str, story: dict, comment_preview: str = "") -> str:
+    status = story.get("status", "To Do")
+    summary = htmllib.escape(story.get("summary", key))
+    desc = htmllib.escape((story.get("description") or "")[:300])
+    badge = _status_badge(status)
+    comment_html = ""
+    if comment_preview:
+        snippet = htmllib.escape(comment_preview[:400])
+        comment_html = f"""
+        <div style="margin-top:20px;border-top:1px solid #DFE1E6;padding-top:14px">
+          <div style="font-size:12px;color:#5E6C84;font-weight:600;margin-bottom:6px">LATEST COMMENT</div>
+          <pre style="font-size:11px;line-height:1.5;color:#172B4D;white-space:pre-wrap;
+               background:#F4F5F7;padding:10px;border-radius:4px;margin:0">{snippet}</pre>
+        </div>"""
+    return f"""
+    <div style="background:#fff;border-radius:8px;padding:28px 32px;max-width:860px;
+         box-shadow:0 4px 24px rgba(0,0,0,.18);font-family:-apple-system,'Segoe UI',sans-serif;
+         border-left:4px solid #0052CC">
+      <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
+        <span style="font-size:12px;color:#5E6C84;font-weight:700">🔗 {htmllib.escape(JIRA_BASE)}/browse/{htmllib.escape(key)}</span>
+        {badge}
+      </div>
+      <div style="font-size:11px;color:#5E6C84;margin-bottom:6px;font-weight:700">
+        {htmllib.escape(JIRA_PROJECT)} · {htmllib.escape(key)} · Story
+      </div>
+      <div style="font-size:22px;font-weight:700;color:#172B4D;margin-bottom:14px;line-height:1.3">
+        {summary}
+      </div>
+      <div style="font-size:13px;color:#42526E;line-height:1.6">{desc}</div>
+      {comment_html}
+    </div>"""
+
+
+def _jira_epic_slide(epic_key: str, story_keys: list[str]) -> str:
+    story_rows = "".join(
+        f'<div style="padding:8px 0;border-bottom:1px solid #F4F5F7;font-size:13px;color:#0052CC;font-weight:600">'
+        f'🔖 {htmllib.escape(k)} &nbsp;<span style="color:#42526E;font-weight:400">— gap finding, To Do</span></div>'
+        for k in story_keys
+    )
+    return f"""
+    <div style="background:#fff;border-radius:8px;padding:28px 32px;max-width:860px;
+         box-shadow:0 4px 24px rgba(0,0,0,.18);font-family:-apple-system,'Segoe UI',sans-serif;
+         border-left:4px solid #6554C0">
+      <div style="font-size:12px;color:#5E6C84;font-weight:700;margin-bottom:6px">
+        {htmllib.escape(JIRA_PROJECT)} · {htmllib.escape(epic_key)} · Epic
+      </div>
+      <div style="font-size:22px;font-weight:700;color:#172B4D;margin-bottom:16px">
+        🏔 AgentReady: payments-service assessment
+      </div>
+      <div style="font-size:12px;color:#5E6C84;font-weight:700;margin-bottom:6px">STORIES</div>
+      {story_rows}
+      <div style="margin-top:14px;font-size:12px;color:#5E6C84">
+        Created automatically by AgentReady gap agent run
+      </div>
+    </div>"""
+
+
+def _jira_scene_slide(d: Demo, inner_html: str, kicker: str) -> None:
+    """Show a slide that looks like a Jira overlay — dark background, centered card."""
+    full = f"""
+    <div style="display:flex;flex-direction:column;align-items:center;width:100%">
+      <div style="font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;
+           color:#8dbdf3;margin-bottom:20px">{htmllib.escape(kicker)}</div>
+      {inner_html}
+    </div>"""
+    d.slide(full)
 
 
 # ── Main demo ─────────────────────────────────────────────────────────────────
@@ -146,14 +199,9 @@ def _jira_show_story(page: Page, demo: Demo, story_key: str, expected_status: st
 def run(args) -> Path | None:
     narrator = Narrator(args.voice, enabled=not (args.no_video or args.silent), speed=args.speed)
 
-    # Load Jira session if available
-    jira_auth = str(JIRA_AUTH_FILE) if JIRA_AUTH_FILE.exists() else None
-
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=not args.headed)
         ctx_opts: dict = {"viewport": {"width": 1920, "height": 1080}, "color_scheme": "light"}
-        if jira_auth:
-            ctx_opts["storage_state"] = jira_auth
         if not args.no_video:
             ctx_opts |= {
                 "record_video_dir": str(AUDIO / "video"),
@@ -178,8 +226,8 @@ def run(args) -> Path | None:
         )
         with Scene(d, "This is AgentReady. It finds gaps in a service before AI coding agents "
                       "are assigned work on it, fixes those gaps, and proves the fix through "
-                      "reassessment. Every step is real: live Groq calls, a real Jira project, "
-                      "and the NovaPay payments service.", pad=0.5):
+                      "reassessment. Every model call is real: live Groq, the NovaPay payments "
+                      "service, and a real Jira project.", pad=0.5):
             pass
         d.slide(None)
 
@@ -187,8 +235,7 @@ def run(args) -> Path | None:
         with Scene(d, "We start on the NovaPay payments service. This is a fictional payment "
                       "gateway — the kind of service that sits in front of Stripe or Adyen and "
                       "handles merchant-facing APIs.", pad=0.3):
-            svc_select = page.locator("#service-select")
-            d.point(svc_select, settle=400)
+            d.point(page.locator("#service-select"), settle=400)
             page.select_option("#service-select", value=SERVICE_ID)
             page.wait_for_timeout(600)
 
@@ -197,10 +244,9 @@ def run(args) -> Path | None:
                       "across eight dimensions. Then the Gap Analysis Agent reviews what "
                       "scripts cannot judge.", pad=0.4):
             d.click("#assess", settle=400)
-            # Wait for checks to finish and gap agent to start
             page.wait_for_selector(".stat", timeout=60_000)
 
-        # Wait for the gap agent to complete (this is a real Groq call — takes a few minutes)
+        # Wait for the gap agent to complete (real Groq call)
         with Scene(d, "The Gap Analysis Agent is running now on Groq. It reads the payments "
                       "service source files, the OpenAPI contract, and the README, looking "
                       "for documentation that is wrong or missing.", pad=1.0):
@@ -210,33 +256,47 @@ def run(args) -> Path | None:
         d.go("#/findings", "Findings")
         page.wait_for_timeout(1000)
 
-        with Scene(d, "The agent found gaps. Each finding has a title, a dimension, a severity, "
+        with Scene(d, "The agent found gaps. Each finding has a title, a dimension, severity, "
                       "evidence from the files it read, and a recommendation for the fix.", pad=0.5):
-            # Show the first finding card
-            first_finding = page.locator(".finding").first
-            d.show(first_finding)
+            d.show(page.locator(".finding").first)
 
-        # Retrieve Jira keys from the gap run result
-        gap_run_id = _latest_run_id(SERVICE_ID, "gap")
-        expect(gap_run_id is not None, "Gap run not found")
-        gap_run = _wait_for_run(gap_run_id, "Gap agent")
+        # Retrieve Jira keys
+        gap_run = _latest_run(SERVICE_ID, "gap")
+        expect(gap_run is not None, "Gap run not found")
+        gap_run = _wait_for_run(gap_run["id"], "Gap agent")
         epic_key, story_keys = _jira_keys_from_run(gap_run)
 
-        # ── Jira: show Epic and Story ─────────────────────────────────────────
-        if epic_key:
+        # ── Jira slide: Epic ──────────────────────────────────────────────────
+        if epic_key and story_keys:
             with Scene(d, "AgentReady created a Jira Epic for this assessment run, with one "
-                          "story per finding. Each story carries the evidence and recommendation "
-                          "straight from the agent.", pad=0.5):
-                _jira_show_epic(page, d, epic_key)
+                          "story per finding. The tickets are live in the AG project right now — "
+                          "status To Do, waiting for the fix agent.", pad=0.6):
+                _jira_scene_slide(
+                    d,
+                    _jira_epic_slide(epic_key, story_keys),
+                    f"Jira · {JIRA_PROJECT} · Epic created by gap agent",
+                )
+            page.wait_for_timeout(2000)
 
-            if story_keys:
-                first_story = story_keys[0]
-                with Scene(d, f"Here is the first story — status To Do, waiting for the fix "
-                               f"agent to pick it up. The description contains the agent's "
-                               f"evidence: the exact file and the offending line.", pad=0.5):
-                    _jira_show_story(page, d, first_story, "To Do")
+        # ── Jira slide: Story (To Do) ─────────────────────────────────────────
+        if story_keys:
+            first_story_key = story_keys[0]
+            story = _jira_story(first_story_key)
+            if story:
+                with Scene(d, f"Here is the first story — {first_story_key} — status To Do. "
+                               "The description contains the agent's evidence: the exact file "
+                               "and the offending line.", pad=0.6):
+                    _jira_scene_slide(
+                        d,
+                        _jira_ticket_slide(first_story_key, story),
+                        f"Jira · {first_story_key} · To Do",
+                    )
+                page.wait_for_timeout(2000)
+            d.slide(None)
+        else:
+            first_story_key = None
 
-        # ── Back to AgentReady for fix ───────────────────────────────────────
+        # ── Back to AgentReady for fix ────────────────────────────────────────
         with Scene(d, "Back in AgentReady. We run the Fix Agent, which reads the evidence "
                       "files and writes a targeted, minimal change.", pad=0.3):
             page.goto(f"{BASE}/#/findings", wait_until="domcontentloaded")
@@ -245,56 +305,56 @@ def run(args) -> Path | None:
             page.wait_for_timeout(800)
             d.click("#run-fix", settle=400)
 
-        # Wait for fix agent to complete
         with Scene(d, "The fix agent is working. It has access to the files in the payments "
                       "service repository. It reads before it writes, and changes only what "
                       "the finding says is wrong.", pad=1.0):
             page.wait_for_selector(".running", state="detached", timeout=AGENT_TIMEOUT_MS)
 
-        # Retrieve fix run result
-        fix_run_id = _latest_run_id(SERVICE_ID, "fix")
-        expect(fix_run_id is not None, "Fix run not found")
-        fix_run = _wait_for_run(fix_run_id, "Fix agent")
+        fix_run = _latest_run(SERVICE_ID, "fix")
+        expect(fix_run is not None, "Fix run not found")
+        fix_run = _wait_for_run(fix_run["id"], "Fix agent")
 
-        with Scene(d, "The fix is applied. The diff shows exactly what changed — in this case "
-                      "the OpenAPI contract now documents the missing response code.", pad=0.5):
-            # Show diff if visible
+        with Scene(d, "The fix is applied. The diff shows exactly what changed — the OpenAPI "
+                      "contract now documents the missing response code.", pad=0.5):
             diff_el = page.locator(".diff").first
             if diff_el.is_visible():
                 d.show(diff_el)
             else:
-                page.wait_for_timeout(1000)
-
-        # ── Jira: show Dev Complete ───────────────────────────────────────────
-        if story_keys:
-            with Scene(d, "AgentReady moved the Jira story to Dev Complete and posted the "
-                          "diff as a comment. The team can review the change before the "
-                          "recheck runs.", pad=0.5):
-                _jira_show_story(page, d, story_keys[0], "Dev Complete")
-                # Try to scroll to the comment
-                page.evaluate("""() => {
-                    const els = [...document.querySelectorAll('[data-testid="comment-container"]')];
-                    if (els.length) els[els.length - 1].scrollIntoView({block: 'center'});
-                }""")
                 page.wait_for_timeout(1500)
 
-        # ── Back to AgentReady for recheck ───────────────────────────────────
-        with Scene(d, "Back to AgentReady. The recheck runs the same gap analysis, but only "
-                      "on the findings that have been fixed. A finding closes only when "
+        # ── Jira slide: Story (Dev Complete) ─────────────────────────────────
+        if first_story_key:
+            story = _jira_story(first_story_key)
+            comments = _jira_comments(first_story_key)
+            comment_preview = comments[-1] if comments else ""
+            if story:
+                with Scene(d, "AgentReady moved the Jira story to Dev Complete and posted "
+                              "the diff as a comment. The team can review the change before "
+                              "the recheck runs.", pad=0.6):
+                    _jira_scene_slide(
+                        d,
+                        _jira_ticket_slide(first_story_key, story, comment_preview),
+                        f"Jira · {first_story_key} · Dev Complete",
+                    )
+                page.wait_for_timeout(2000)
+            d.slide(None)
+
+        # ── Back to AgentReady for recheck ────────────────────────────────────
+        with Scene(d, "Back to AgentReady. The recheck runs the same gap analysis but only "
+                      "on findings that have been fixed. A finding closes only when "
                       "reassessment confirms the gap is gone.", pad=0.3):
-            page.goto(f"{BASE}/", wait_until="domcontentloaded")
+            page.goto(BASE, wait_until="domcontentloaded")
             page.wait_for_selector("h1")
             d.install()
             page.wait_for_timeout(600)
             d.click("#reassess", settle=400)
 
-        # Wait for recheck to complete
         with Scene(d, "The recheck agent is reading the same files the fix agent changed. "
                       "If the gap is gone it closes the finding. If not, it reopens it and "
                       "tells the team.", pad=1.0):
             page.wait_for_selector(".running", state="detached", timeout=AGENT_TIMEOUT_MS)
 
-        # ── Show closed findings ─────────────────────────────────────────────
+        # ── Show closed findings ──────────────────────────────────────────────
         d.go("#/findings", "Findings")
         page.wait_for_timeout(800)
         with Scene(d, "The finding is closed. Reassessment confirmed the fix. The team did "
@@ -303,12 +363,20 @@ def run(args) -> Path | None:
             if closed_section.is_visible():
                 d.show(closed_section)
 
-        # ── Jira: show Accepted ───────────────────────────────────────────────
-        if story_keys:
-            with Scene(d, "In Jira, the story is now Accepted. The lifecycle ran without "
-                          "anyone moving the ticket manually — gap found, story opened, "
-                          "fix applied, recheck passed, story closed.", pad=0.6):
-                _jira_show_story(page, d, story_keys[0], "Accepted")
+        # ── Jira slide: Story (Accepted) ──────────────────────────────────────
+        if first_story_key:
+            story = _jira_story(first_story_key)
+            if story:
+                with Scene(d, "In Jira, the story is now Accepted. The lifecycle ran without "
+                              "anyone moving the ticket manually — gap found, story opened, "
+                              "fix applied, recheck passed, story closed.", pad=0.7):
+                    _jira_scene_slide(
+                        d,
+                        _jira_ticket_slide(first_story_key, story),
+                        f"Jira · {first_story_key} · Accepted",
+                    )
+                page.wait_for_timeout(2500)
+            d.slide(None)
 
         # ── Closing slide ─────────────────────────────────────────────────────
         d.slide(
@@ -320,7 +388,7 @@ def run(args) -> Path | None:
             '<li>Fix is <b>minimal and targeted</b> — only what the finding said</li>'
             '<li>Closed by <b>reassessment</b>, not by the team marking it done</li>'
             '</ul>'
-            '<div class="note">Early prototype · NovaPay payments-service · '
+            f'<div class="note">Early prototype · NovaPay payments-service · '
             f'Jira project {JIRA_PROJECT}</div>'
         )
         with Scene(d, "AgentReady found the gap, raised the Jira story, applied the fix, "
@@ -364,19 +432,9 @@ if __name__ == "__main__":
     ap.add_argument("--headed", action="store_true", help="show the browser window")
     ap.add_argument("--no-video", action="store_true", help="dry-run only, no audio or video")
     ap.add_argument("--silent", action="store_true", help="record video without narration")
-    ap.add_argument("--save-auth", action="store_true", help="sign in to Jira and save session")
     ap.add_argument("--voice", default="en_GB-cori-high")
     ap.add_argument("--speed", type=float, default=0.95, help="Piper length_scale (>1 is slower)")
     a = ap.parse_args()
-
-    if a.save_auth:
-        save_jira_auth()
-        sys.exit(0)
-
-    if not JIRA_AUTH_FILE.exists():
-        print("No Jira session found. Run with --save-auth first to sign in.")
-        print("  python scripts/record_demo_groq.py --save-auth")
-        sys.exit(1)
 
     started = time.time()
     app_server = start_server()
