@@ -82,6 +82,23 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .finding-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: space-between; }
 .finding-title { font-weight: 600; }
 .actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; align-items: center; }
+.jira-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px 2px 5px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid #0052cc55; background: transparent; color: #0052cc; cursor: pointer; white-space: nowrap; }
+@media (prefers-color-scheme: dark) { .jira-pill { color: #4c9aff; border-color: #4c9aff55; } }
+.jira-logo { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; background: #0052cc; color: #fff; font-size: 10px; font-weight: 900; }
+@media (prefers-color-scheme: dark) { .jira-logo { background: #4c9aff; color: #000; } }
+.jira-badge { padding: 1px 6px; border-radius: 99px; font-size: 11px; font-weight: 700; background: var(--line-strong); color: var(--ink-2); transition: background 0.3s, color 0.3s; }
+#jira-modal { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; }
+.jira-modal-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.45); }
+.jira-modal-box { position: relative; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; padding: 24px 28px; max-width: 560px; width: calc(100% - 32px); max-height: 80vh; overflow-y: auto; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.jira-modal-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.jira-modal-key { font-size: 13px; font-weight: 700; color: var(--ink-2); }
+.jira-modal-status { padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+.jira-modal-link { margin-left: auto; font-size: 13px; color: var(--accent); text-decoration: none; white-space: nowrap; }
+.jira-modal-link:hover { text-decoration: underline; }
+.jira-modal-close { margin-left: 8px; background: none; border: none; font-size: 16px; cursor: pointer; color: var(--ink-3); padding: 0 4px; }
+.jira-modal-title { font-size: 16px; font-weight: 700; margin: 0 0 8px; }
+.jira-modal-desc { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; border-left: 3px solid var(--line-strong); padding-left: 12px; }
+.jira-modal-comment { background: var(--sunken); border-radius: 8px; padding: 12px 14px; font-size: 13.5px; }
 .evidence { margin: 8px 0 0; padding-left: 18px; font-size: 13.5px; color: var(--ink-2); }
 .callout { padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--sunken); border-radius: 0 6px 6px 0; font-size: 14px; margin-bottom: 16px; }
 .fix { display: flex; gap: 12px; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }

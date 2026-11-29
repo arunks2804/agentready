@@ -84,6 +84,15 @@ function evidenceList(evidence) {
     ${e.output ? `<details><summary>Command output</summary><pre>${esc(e.output)}</pre></details>` : ""}</li>`).join("")}</ul>`;
 }
 
+function jiraStatusColor(status) {
+  const s = (status || "").toLowerCase();
+  if (s === "accepted" || s === "done") return "var(--good)";
+  if (s === "in progress") return "var(--accent)";
+  if (s === "dev complete" || s === "qa complete" || s === "ready for qa") return "var(--warn)";
+  if (s === "qa in progress") return "#a855f7";
+  return "var(--ink-3)";
+}
+
 function findingCard(f, fixes = []) {
   const fix = fixes.find((x) => !x.applied && (x.check_id === f.check_id || f.evidence.some((e) => x.cites.includes(e.ref))));
   const actions = f.status === "verified" ? "" : `<div class="actions">
@@ -91,9 +100,11 @@ function findingCard(f, fixes = []) {
       ? `<span class="muted">Fix submitted. Only a reassessment can close this.</span>`
       : fix ? `<button class="ghost" data-fix="${esc(fix.id)}">Simulate team fix</button>` : ""}
   </div>`;
+  const jiraPill = f.jira_key ? `<button class="jira-pill" data-jira-key="${esc(f.jira_key)}" title="Open Jira ticket ${esc(f.jira_key)}">
+      <span class="jira-logo">J</span>${esc(f.jira_key)}<span class="jira-badge" id="jira-badge-${esc(f.jira_key)}">…</span></button>` : "";
   return `<article class="finding">
     <div class="finding-head"><span class="finding-title">${esc(f.title)}</span>
-      <span class="status">${severity(f.severity)} <span class="chip">${STATUS[f.status]}</span></span></div>
+      <span class="status">${severity(f.severity)} <span class="chip">${STATUS[f.status]}</span>${jiraPill}</span></div>
     <div class="muted">${esc(dimLabel(f.dimension))} · Owner: ${esc(f.owner_team)} · Found by ${f.source === "script" ? "script" : f.evidence.some((e) => e.provenance === "simulated") ? "simulated Gap Analysis Agent" : "Gap Analysis Agent"}${f.source === "script" || f.evidence.some((e) => e.provenance === "simulated") ? "" : ` · ${f.certainty === "hypothesis" ? "Hypothesis" : "Confirmed"}`}${f.reopen_count ? ` · reopened ${f.reopen_count}×` : ""}</div>
     ${f.explanation ? `<p style="margin-top:6px">${esc(f.explanation)}</p>` : ""}
     ${evidenceList(f.evidence)}
@@ -126,6 +137,50 @@ function bindFixes(refresh) {
     button.disabled = true;
     await api(`/services/${encodeURIComponent(current)}/fixes/${encodeURIComponent(button.dataset.fix)}/apply`, { method: "POST" });
     refresh();
+  }));
+}
+
+function openJiraModal(story) {
+  let modal = document.getElementById("jira-modal");
+  if (!modal) {
+    modal = document.createElement("div");
+    modal.id = "jira-modal";
+    modal.innerHTML = `<div class="jira-modal-backdrop"></div><div class="jira-modal-box" role="dialog" aria-modal="true"></div>`;
+    document.body.appendChild(modal);
+    modal.querySelector(".jira-modal-backdrop").addEventListener("click", () => modal.remove());
+  }
+  const color = jiraStatusColor(story.status);
+  const latestComment = story.comments?.[0];
+  modal.querySelector(".jira-modal-box").innerHTML = `
+    <div class="jira-modal-head">
+      <span class="jira-modal-key">${esc(story.key)}</span>
+      <span class="jira-modal-status" style="background:${color};color:#fff">${esc(story.status)}</span>
+      <a class="jira-modal-link" href="${esc(story.url)}" target="_blank" rel="noopener">View in Jira ↗</a>
+      <button class="jira-modal-close" aria-label="Close">✕</button>
+    </div>
+    <h2 class="jira-modal-title">${esc(story.summary)}</h2>
+    ${story.type ? `<div class="muted" style="margin-bottom:8px">${esc(story.type)}${story.priority ? ` · ${esc(story.priority)}` : ""}${story.assignee ? ` · ${esc(story.assignee)}` : ""}</div>` : ""}
+    ${story.description ? `<p class="jira-modal-desc">${esc(story.description)}</p>` : ""}
+    ${latestComment ? `<div class="jira-modal-comment"><div class="muted" style="margin-bottom:4px"><strong>${esc(latestComment.author)}</strong> commented</div><p>${esc(latestComment.text)}</p></div>` : ""}`;
+  modal.querySelector(".jira-modal-close").addEventListener("click", () => modal.remove());
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { modal.remove(); document.removeEventListener("keydown", esc); } });
+}
+
+async function loadJiraStatuses(findings) {
+  const keyed = findings.filter((f) => f.jira_key);
+  await Promise.allSettled(keyed.map(async (f) => {
+    const badge = document.getElementById(`jira-badge-${f.jira_key}`);
+    const pill = badge?.closest(".jira-pill");
+    if (!badge) return;
+    try {
+      const story = await api(`/jira/stories/${encodeURIComponent(f.jira_key)}`);
+      badge.textContent = story.status || "?";
+      badge.style.background = jiraStatusColor(story.status);
+      badge.style.color = "#fff";
+      if (pill) pill.addEventListener("click", () => openJiraModal(story));
+    } catch {
+      badge.textContent = "error";
+    }
   }));
 }
 
@@ -223,6 +278,7 @@ async function renderFindings() {
   });
   bindFixes(renderFindings);
   watch(active, renderFindings);
+  loadJiraStatuses(s.findings);
 }
 
 function diffBlock(diff) {

@@ -227,6 +227,30 @@ def get_jira_stories(service_id: str | None = None, status: str | None = None):
         raise HTTPException(503, str(e))
 
 
+@app.get("/api/jira/stories/{issue_key}")
+def get_jira_story(issue_key: str):
+    try:
+        story = jira_client.get_story(issue_key)
+        creds = jira_client._creds()
+        story["url"] = f"{creds['url']}/browse/{issue_key}"
+        try:
+            comments_data = jira_client._req("GET", f"/issue/{issue_key}/comment?maxResults=5&orderBy=-created")
+            story["comments"] = [
+                {
+                    "text": jira_client._extract_text(c.get("body", {})),
+                    "author": (c.get("author") or {}).get("displayName", ""),
+                    "created": c.get("created", ""),
+                }
+                for c in comments_data.get("comments", [])
+                if jira_client._extract_text(c.get("body", {}))
+            ]
+        except jira_client.JiraError:
+            story["comments"] = []
+        return story
+    except jira_client.JiraError as e:
+        raise HTTPException(503, str(e))
+
+
 @app.post("/api/jira/stories/{issue_key}/link")
 def link_story_to_service(issue_key: str, service_id: str):
     try:
