@@ -102,10 +102,15 @@ function findingCard(f, fixes = []) {
   </div>`;
   const jiraPill = f.jira_key ? `<button class="jira-pill" data-jira-key="${esc(f.jira_key)}" title="Open Jira ticket ${esc(f.jira_key)}">
       <span class="jira-logo">J</span>${esc(f.jira_key)}<span class="jira-badge" id="jira-badge-${esc(f.jira_key)}">…</span></button>` : "";
+  const isAgent = f.source !== "script";
+  const sourceChip = isAgent
+    ? `<span class="chip" style="background:var(--accent);color:#fff;font-size:11px" title="Found by the Gap Analysis Agent">Agent</span>`
+    : `<span class="chip" style="background:var(--ink-3);color:#fff;font-size:11px" title="Found by a static script check">Script</span>`;
+  const ownerNote = `Owner: ${esc(f.owner_team)}${isAgent ? ` · ${f.certainty === "hypothesis" ? "Hypothesis" : "Confirmed"}` : ""}${f.reopen_count ? ` · reopened ${f.reopen_count}×` : ""}`;
   return `<article class="finding">
     <div class="finding-head"><span class="finding-title">${esc(f.title)}</span>
-      <span class="status">${severity(f.severity)} <span class="chip">${STATUS[f.status]}</span>${jiraPill}</span></div>
-    <div class="muted">${esc(dimLabel(f.dimension))} · Owner: ${esc(f.owner_team)} · Found by ${f.source === "script" ? "script" : f.evidence.some((e) => e.provenance === "simulated") ? "simulated Gap Analysis Agent" : "Gap Analysis Agent"}${f.source === "script" || f.evidence.some((e) => e.provenance === "simulated") ? "" : ` · ${f.certainty === "hypothesis" ? "Hypothesis" : "Confirmed"}`}${f.reopen_count ? ` · reopened ${f.reopen_count}×` : ""}</div>
+      <span class="status">${sourceChip} ${severity(f.severity)} <span class="chip">${STATUS[f.status]}</span>${jiraPill}</span></div>
+    <div class="muted">${ownerNote}</div>
     ${f.explanation ? `<p style="margin-top:6px">${esc(f.explanation)}</p>` : ""}
     ${evidenceList(f.evidence)}
     <p style="margin-top:6px"><strong>Recommended:</strong> ${esc(f.recommendation)}</p>
@@ -116,7 +121,7 @@ function runningBanner(run) {
   if (!run || run.status !== "running") return "";
   const last = run.trace.at(-1);
   return `<div class="card running" role="status"><i class="spinner"></i><div><strong>${esc(run.title)}</strong>
-    <div class="muted">${run.model === "Simulated" ? "Simulated run with prepared data." : `Running on ${esc(run.model)} through Ollama on this machine.`} ${last ? `Step ${last.step}: ${esc(last.tool ?? "thinking")}` : "Loading the model."}</div></div></div>`;
+    <div class="muted">${run.model === "Simulated" ? "Simulated run with prepared data." : `Running on ${esc(run.model)}.`} ${last ? `Step ${last.step}: ${esc(last.tool ?? "thinking")}` : "Loading the model."}</div></div></div>`;
 }
 
 function watch(run, refresh) {
@@ -234,10 +239,36 @@ async function renderReadiness() {
       <div class="card" style="grid-column:1/-1"><div class="muted">Coding task</div>${codingSummary(coding)}</div>
     </section>
     <section class="card"><h2>Readiness criteria</h2>
-      ${groups.filter((g) => g.rows.length).map((g) => `<div class="check-group"><h3>${esc(g.label)}</h3>
+      ${groups.filter((g) => g.rows.length).map((g) => {
+        const dimPassing = g.rows.filter((c) => c.passed).length;
+        const dimTotal = g.rows.length;
+        return `<div class="check-group"><h3>${esc(g.label)} <span class="muted" style="font-size:0.8em;font-weight:400">${dimPassing}/${dimTotal}</span></h3>
         ${g.rows.map((c) => `<div class="check-row"><span class="check-mark ${c.passed ? "ok" : "no"}">${c.passed ? "✓" : "✕"}</span>
-          <div>${esc(c.title)}<div class="muted">${esc(c.evidence[0]?.detail ?? "")}</div></div></div>`).join("")}</div>`).join("")}
-    </section>` : `
+          <div>${esc(c.title)}<div class="muted">${esc(c.evidence[0]?.detail ?? "")}</div></div></div>`).join("")}</div>`;
+      }).join("")}
+    </section>
+    ${(() => {
+      const runs = s.agent_runs.filter((r) => ["gap", "fix", "recheck"].includes(r.kind));
+      if (!runs.length) return "";
+      const kindLabel = { gap: "Gap Analysis", fix: "Fix", recheck: "Recheck" };
+      const rows = runs.slice(0, 6).map((r) => {
+        const dur = r.started_at && r.finished_at ? Math.round((new Date(r.finished_at) - new Date(r.started_at)) / 1000) : null;
+        const steps = r.trace?.length ?? 0;
+        const cost = r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : "—";
+        const statusDot = r.status === "done" || r.status === "passed" ? "good" : r.status === "running" ? "none" : r.status === "error" || r.status === "failed" ? "bad" : "none";
+        return `<tr>
+          <td>${esc(kindLabel[r.kind] || r.kind)}</td>
+          <td style="font-size:0.85em">${esc(r.model || "—")}</td>
+          <td><span class="status"><i class="dot ${statusDot}"></i>${esc(r.status)}</span></td>
+          <td class="num">${steps}</td>
+          <td class="num">${dur !== null ? `${dur}s` : "—"}</td>
+          <td class="num">${cost}</td>
+        </tr>`;
+      }).join("");
+      return `<section class="card" style="margin-top:16px"><h2>Agent runs</h2>
+        <div class="table-wrap"><table><thead><tr><th>Agent</th><th>Model</th><th>Status</th><th class="num">Steps</th><th class="num">Duration</th><th class="num">Est. cost</th></tr></thead>
+        <tbody>${rows}</tbody></table></div></section>`;
+    })()}` : `
     <section class="card"><h2>Not assessed yet</h2>
       <p class="muted">Assess Readiness runs the script checks, then the Gap Analysis Agent reviews what scripts cannot judge. Every issue appears at once.</p></section>`}`;
   const assess = async () => {
@@ -258,21 +289,45 @@ async function renderFindings() {
   const open = s.findings.filter((f) => f.status !== "verified");
   const closed = s.findings.filter((f) => f.status === "verified");
   const active = s.agent_runs.find((r) => r.status === "running");
-  const teams = [...new Set(open.map((f) => f.owner_team))].sort();
   const hasOpenAgent = open.some((f) => f.source !== "script");
+  const agentCount = open.filter((f) => f.source !== "script").length;
+  const scriptCount = open.filter((f) => f.source === "script").length;
+  const jiraCount = open.filter((f) => f.jira_key).length;
+
+  // Group open findings by dimension, in canonical order
+  const dimGroups = dimensions.map((d) => {
+    const checks = s.checks.filter((c) => c.dimension === d.key);
+    const findings = open.filter((f) => f.dimension === d.key);
+    return { ...d, checks, findings, passing: checks.filter((c) => c.passed).length };
+  }).filter((g) => g.findings.length > 0);
+
+  const uncatFindings = open.filter((f) => !dimensions.find((d) => d.key === f.dimension));
+
+  const dimSection = (g) => {
+    const total = g.checks.length;
+    const failing = total - g.passing;
+    const ratio = total ? `${g.passing} of ${total} script checks pass${failing > 0 ? ` · <strong>${failing} failing</strong>` : " ✓"}` : "";
+    return `<section class="card" style="margin-bottom:16px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <h2 style="margin:0">${esc(g.label)}</h2>
+        <span class="muted" style="font-size:0.82em">${ratio}</span>
+      </div>
+      ${g.findings.map((f) => findingCard(f, s.fixes)).join("")}
+    </section>`;
+  };
+
   view.innerHTML = `<div class="page-head"><div><div class="eyebrow">${esc(s.name)}</div><h1>Findings</h1>
-      <p class="sub">One finding per root cause. A team can apply a fix, but only a reassessment can close a finding.</p></div>
+      <p class="sub">${open.length} open — <strong>${agentCount} from Agent</strong>${jiraCount ? ` (${jiraCount} Jira ticket${jiraCount !== 1 ? "s" : ""})` : ""}, <strong>${scriptCount} from scripts</strong> · ${closed.length} closed</p></div>
       <div class="page-actions">
         ${hasOpenAgent && !active ? `<button class="ghost" id="run-fix">Run Fix Agent</button>` : ""}
-        <a href="#/"><button tabindex="-1">Reassess on Readiness page</button></a>
+        <a href="#/"><button tabindex="-1">Reassess</button></a>
       </div></div>
     ${runningBanner(active)}
-    ${teams.map((team) => {
-      const rows = open.filter((f) => f.owner_team === team);
-      return `<section class="card" style="margin-bottom:16px"><h2>${esc(team)} (${rows.length})</h2>${rows.map((f) => findingCard(f, s.fixes)).join("")}</section>`;
-    }).join("") || `<section class="card"><p class="muted">No open findings.</p></section>`}
+    ${dimGroups.map(dimSection).join("")}
+    ${uncatFindings.length ? `<section class="card" style="margin-bottom:16px"><h2>Uncategorised</h2>${uncatFindings.map((f) => findingCard(f, s.fixes)).join("")}</section>` : ""}
+    ${!open.length ? `<section class="card"><p class="muted">No open findings.</p></section>` : ""}
     ${closed.length ? `<section class="card"><h2>Closed (${closed.length})</h2><p class="muted">Proved by reassessment.</p>
-      ${closed.map((f) => `<div class="check-row"><span class="check-mark ok">✓</span><div>${esc(f.title)}<div class="muted">${esc(f.owner_team)}</div></div></div>`).join("")}</section>` : ""}`;
+      ${closed.map((f) => `<div class="check-row"><span class="check-mark ok">✓</span><div>${esc(f.title)}<div class="muted">${esc(dimLabel(f.dimension))} · ${f.source !== "script" ? "Agent" : "Script"}${f.jira_key ? ` · ${esc(f.jira_key)}` : ""}</div></div></div>`).join("")}</section>` : ""}`;
   document.getElementById("run-fix")?.addEventListener("click", async () => {
     try { await startAgent("fix"); renderFindings(); } catch (error) { showError(error); }
   });
