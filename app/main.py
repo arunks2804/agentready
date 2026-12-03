@@ -83,7 +83,7 @@ class TraceIn(BaseModel):
 class SettingsIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["simulated", "real"] = "simulated"
+    mode: Literal["simulated", "real"] = "real"
     provider: str = Field(default="nvidia", max_length=20)
     api_key: str = Field(default="", max_length=300)
     aws_region: str = Field(default="us-east-1", max_length=50)

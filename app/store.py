@@ -27,7 +27,7 @@ SAMPLE_TEAMS = {
 SHARED_TEAM = "team-developer-platform"
 SHARED_CHECKS = {"ci_config", "definition_of_done", "issue_template"}
 DEFAULT_SETTINGS = {
-    "mode": "simulated",
+    "mode": "real",
     "provider": os.environ.get("AGENTREADY_PROVIDER", "groq"),
     "api_key": os.environ.get("AGENTREADY_API_KEY", ""),
     "aws_region": os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
