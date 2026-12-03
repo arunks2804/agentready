@@ -229,7 +229,7 @@ def assess(service_id, trigger):
         return cursor.lastrowid
 
 
-def register_service(service_id, name, team, path, kind, assess_now=True):
+def register_service(service_id, name, team, path, kind, assess_now=False):
     with connect() as conn:
         conn.execute(
             "INSERT INTO services (id, name, team, path, kind, created_at) VALUES (?,?,?,?,?,?)",
