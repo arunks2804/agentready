@@ -639,8 +639,13 @@ document.getElementById("register-form").addEventListener("submit", async (e) =>
     select.value = current;
     location.hash = "#/";
     route();
-    // kick off gap analysis immediately so user sees results without an extra click
-    try { await startAgent("gap"); route(); } catch (_) { /* non-fatal, user can run manually */ }
+    // assess (script checks) first, then gap agent — gap requires checks to exist
+    try {
+      await api(`/services/${encodeURIComponent(svc.id)}/assess`, { method: "POST" });
+      route();
+      await startAgent("gap");
+      route();
+    } catch (_) { /* non-fatal — user can run manually */ }
   } catch (err) { errEl.textContent = err.message; }
 });
 
