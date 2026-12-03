@@ -34,8 +34,8 @@
             <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Owner team
               <input name="team" required placeholder="e.g. team-payments" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
             </label>
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Absolute path to repo
-              <input name="path" required placeholder="/Users/you/workspace/payments-service" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">GitHub URL or local path
+              <input name="path" required placeholder="https://github.com/org/repo" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
             </label>
             <p class="error" id="register-error" role="alert" style="margin:0"></p>
             <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px">
@@ -50,6 +50,6 @@
   </header>
   <main id="view" tabindex="-1"></main>
   <div id="tooltip" role="status" hidden></div>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/app.js?v=9"></script>
 </body>
 </html>

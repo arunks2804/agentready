@@ -225,7 +225,7 @@ async function renderReadiness() {
     ${runningBanner(active)}
     <section class="card" style="margin-bottom:16px"><dl class="facts">
       <div><dt>Owner</dt><dd>${esc(s.team)}</dd></div>
-      <div><dt>Repository</dt><dd>${s.kind === "sample" ? `samples/repos/${esc(s.id)}` : esc(s.path)}</dd></div>
+      <div><dt>Repository</dt><dd>${s.kind === "sample" ? `samples/repos/${esc(s.id)}` : s.github_url ? `<a href="${esc(s.github_url)}" target="_blank" rel="noopener">${esc(s.github_url.replace("https://github.com/", ""))}</a>` : esc(s.path)}</dd></div>
       <div><dt>Readiness criteria</dt><dd>17 script checks, 8 dimensions</dd></div>
       <div><dt>Last assessed</dt><dd>${s.assessed_at ? esc(when(s.assessed_at)) : "Not yet"}</dd></div>
     </dl></section>

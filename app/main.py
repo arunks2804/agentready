@@ -1,4 +1,5 @@
 import re
+import subprocess
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -55,7 +56,40 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
 class ServiceIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     team: str = Field(min_length=1, max_length=80)
-    path: str = Field(min_length=1, max_length=1024)
+    path: str = Field(min_length=1, max_length=1024)  # local path OR GitHub URL
+
+
+def _resolve_service_path(name: str, raw: str) -> tuple[Path, str | None]:
+    """Return (local_path, github_url). Clones GitHub URLs automatically."""
+    raw = raw.strip()
+    if raw.startswith(("https://github.com/", "http://github.com/", "git@github.com:")):
+        github_url = raw if raw.startswith("https://") or raw.startswith("http://") else raw
+        # Normalise to https
+        if raw.startswith("git@github.com:"):
+            github_url = "https://github.com/" + raw[len("git@github.com:"):].removesuffix(".git")
+        elif not github_url.endswith(".git"):
+            github_url = github_url.rstrip("/")
+        clone_base = Path.home() / ".agentready" / "repos"
+        clone_base.mkdir(parents=True, exist_ok=True)
+        service_id = re.sub(r"[^a-z0-9-]+", "-", name.lower()).strip("-")
+        dest = clone_base / service_id
+        if dest.exists():
+            # Pull instead of re-clone
+            try:
+                subprocess.run(["git", "-C", str(dest), "pull", "--ff-only", "-q"], timeout=60, check=False)
+            except Exception:
+                pass
+        else:
+            result = subprocess.run(
+                ["git", "clone", "--depth", "1", "-q", github_url, str(dest)],
+                capture_output=True, text=True, timeout=120,
+            )
+            if result.returncode != 0:
+                raise ValueError(f"git clone failed: {result.stderr.strip()[:300]}")
+        return dest, github_url
+    # Local path
+    p = Path(raw).expanduser().resolve()
+    return p, None
 
 
 class TransitionIn(BaseModel):
@@ -175,17 +209,20 @@ def get_services():
 
 @app.post("/api/services", status_code=201)
 def create_service(body: ServiceIn):
-    path = Path(body.path).expanduser().resolve()
-    if not path.is_dir():
-        raise HTTPException(422, "Path is not a directory on this machine")
-    if not path.is_relative_to(Path.home()):
-        raise HTTPException(422, "Path must be inside your home directory")
     service_id = re.sub(r"[^a-z0-9-]+", "-", body.name.lower()).strip("-")
     if not service_id:
         raise HTTPException(422, "Service name needs at least one letter or number")
     if store.service_detail(service_id):
         raise HTTPException(409, "A service with that name already exists")
-    store.register_service(service_id, body.name, body.team, path, "registered")
+    try:
+        path, github_url = _resolve_service_path(body.name, body.path)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if not path.is_dir():
+        raise HTTPException(422, "Path is not a directory on this machine")
+    if not path.is_relative_to(Path.home()):
+        raise HTTPException(422, "Path must be inside your home directory")
+    store.register_service(service_id, body.name, body.team, path, "registered", github_url=github_url)
     return store.service_detail(service_id)
 
 

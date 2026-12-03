@@ -17,9 +17,9 @@ SAMPLES = ROOT / "samples"
 VAR = Path(os.environ.get("AGENTREADY_VAR", ROOT / "var"))
 DB_PATH = VAR / "agentready.db"
 WORKSPACES = VAR / "workspaces"
-PRIMARY_SERVICE = "payments-service"
+PRIMARY_SERVICE = "notifications-service"
 SAMPLE_TEAMS = {
-    "payments-service": "team-payments",
+    "notifications-service": "team-messaging",
     "identity-service": "team-identity",
     "ledger-service": "team-finance",
     "fraud-service": "team-risk",
@@ -116,9 +116,15 @@ def init_db():
                           ("cost_usd", "REAL NOT NULL DEFAULT 0"),
                           ("jira_epic_key", "TEXT"),
                           ("jira_key", "TEXT"),
-                          ("trace_url", "TEXT")]:
+                          ("trace_url", "TEXT"),
+                          ("github_url", "TEXT")]:
             try:
-                tbl = "agent_runs" if col in ("prompt_tokens", "completion_tokens", "cost_usd", "trace_url") else "findings"
+                if col in ("prompt_tokens", "completion_tokens", "cost_usd", "trace_url"):
+                    tbl = "agent_runs"
+                elif col == "github_url":
+                    tbl = "services"
+                else:
+                    tbl = "findings"
                 conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {defn}")
             except Exception:
                 pass  # column already exists
@@ -229,11 +235,11 @@ def assess(service_id, trigger):
         return cursor.lastrowid
 
 
-def register_service(service_id, name, team, path, kind, assess_now=False):
+def register_service(service_id, name, team, path, kind, assess_now=False, github_url=None):
     with connect() as conn:
         conn.execute(
-            "INSERT INTO services (id, name, team, path, kind, created_at) VALUES (?,?,?,?,?,?)",
-            (service_id, name, team, str(path), kind, now()),
+            "INSERT INTO services (id, name, team, path, kind, created_at, github_url) VALUES (?,?,?,?,?,?,?)",
+            (service_id, name, team, str(path), kind, now(), github_url),
         )
     if assess_now:
         assess(service_id, "registration")
