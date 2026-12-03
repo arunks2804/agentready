@@ -1,0 +1,98 @@
+openapi: "3.0.3"
+info:
+  title: NovaPay Treasury Service
+  version: "1.0.0"
+
+paths:
+  /accounts/{account_id}/balance:
+    get:
+      summary: Real-time cash balance for an account
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Balance record
+        "404":
+          description: Account not found
+        # GAP_1: Stale cache behaviour (Redis TTL) not documented — callers don't know if balance is live
+
+  /sweeps:
+    post:
+      summary: Instruct a cash sweep between accounts
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_account_id, destination_account_id, amount_pence, currency]
+              properties:
+                source_account_id:
+                  type: string
+                destination_account_id:
+                  type: string
+                amount_pence:
+                  type: integer
+                currency:
+                  type: string
+                  default: GBP
+                memo:
+                  type: string
+      responses:
+        "201":
+          description: Sweep instruction created
+        "422":
+          description: Validation error
+        # GAP_2: Maximum sweep amount limit not documented
+        # GAP_3: 409 when sweep conflicts with end-of-day cut-off not documented
+
+  /sweeps/{sweep_id}:
+    get:
+      summary: Get sweep status
+      parameters:
+        - name: sweep_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Sweep record
+        "404":
+          description: Not found
+
+  /pools/{pool_id}:
+    get:
+      summary: Cash pool position and member balances
+      parameters:
+        - name: pool_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Pool position
+        "404":
+          description: Pool not found
+
+  /pools/{pool_id}/consolidate:
+    post:
+      summary: Force notional pooling consolidation
+      description: >
+        Triggers an immediate consolidation of member balances into the pool header.
+        Normally runs automatically at end of day.
+      parameters:
+        - name: pool_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Consolidation triggered
+        # GAP_4: Idempotency of repeated consolidation calls not documented

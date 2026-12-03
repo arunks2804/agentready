@@ -1,0 +1,26 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: fx-service
+  description: Real-time FX rates and currency conversion for cross-currency payments
+  annotations:
+    agentready.io/service-id: fx-service
+    agentready.io/coding-agent-tier: "2"
+    agentready.io/jira-project: AG
+    agentready.io/jira-label: service:fx-service
+  tags:
+    - fx
+    - payments
+    - python
+    - tier-2
+    - fintech
+spec:
+  type: service
+  lifecycle: production
+  owner: team-fx
+  system: novapay
+  dependsOn:
+    - component:payments-service
+    - component:treasury-service
+  providesApis:
+    - fx-api

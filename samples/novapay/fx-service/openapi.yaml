@@ -1,0 +1,72 @@
+openapi: "3.0.3"
+info:
+  title: NovaPay FX Service
+  version: "1.2.0"
+
+paths:
+  /rates/{base}/{quote}:
+    get:
+      summary: Current mid-market FX rate
+      parameters:
+        - name: base
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Base currency (ISO 4217)
+        - name: quote
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Quote currency (ISO 4217)
+      responses:
+        "200":
+          description: Rate record including rate_age_ms
+        "404":
+          description: Currency pair not supported
+        # GAP_1: Behaviour when rate cache has expired and upstream feed is unreachable not documented
+        # GAP_2: 503 vs stale-data response strategy not defined
+
+  /conversions:
+    post:
+      summary: Execute a currency conversion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source_currency, target_currency, source_amount_pence]
+              properties:
+                source_currency:
+                  type: string
+                target_currency:
+                  type: string
+                source_amount_pence:
+                  type: integer
+                  description: Amount to convert, in source currency minor units
+                idempotency_key:
+                  type: string
+      responses:
+        "201":
+          description: Conversion executed with locked rate
+        "422":
+          description: Validation error
+        # GAP_3: Maximum conversion amount not documented
+        # GAP_4: Rate slippage tolerance not documented — when is a conversion rejected due to rate movement?
+
+  /conversions/{conversion_id}:
+    get:
+      summary: Get conversion status and executed rate
+      parameters:
+        - name: conversion_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Conversion record
+        "404":
+          description: Not found

@@ -1,0 +1,26 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: treasury-service
+  description: Intraday liquidity management, cash pooling, and funding positions
+  annotations:
+    agentready.io/service-id: treasury-service
+    agentready.io/coding-agent-tier: "1"
+    agentready.io/jira-project: AG
+    agentready.io/jira-label: service:treasury-service
+  tags:
+    - treasury
+    - liquidity
+    - python
+    - tier-1
+    - fintech
+spec:
+  type: service
+  lifecycle: production
+  owner: team-treasury
+  system: novapay
+  dependsOn:
+    - component:payments-service
+    - component:settlement-service
+  providesApis:
+    - treasury-api
