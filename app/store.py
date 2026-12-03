@@ -115,9 +115,10 @@ def init_db():
                           ("completion_tokens", "INTEGER NOT NULL DEFAULT 0"),
                           ("cost_usd", "REAL NOT NULL DEFAULT 0"),
                           ("jira_epic_key", "TEXT"),
-                          ("jira_key", "TEXT")]:
+                          ("jira_key", "TEXT"),
+                          ("trace_url", "TEXT")]:
             try:
-                tbl = "agent_runs" if col in ("prompt_tokens", "completion_tokens", "cost_usd") else "findings"
+                tbl = "agent_runs" if col in ("prompt_tokens", "completion_tokens", "cost_usd", "trace_url") else "findings"
                 conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {defn}")
             except Exception:
                 pass  # column already exists
@@ -467,13 +468,13 @@ def save_trace(run_id, trace):
 
 
 def finish_agent_run(run_id, status, result=None, error=None,
-                     prompt_tokens=0, completion_tokens=0, cost_usd=0.0):
+                     prompt_tokens=0, completion_tokens=0, cost_usd=0.0, trace_url=None):
     with connect() as conn:
         conn.execute(
             "UPDATE agent_runs SET status=?, result=?, error=?, finished_at=?, "
-            "prompt_tokens=?, completion_tokens=?, cost_usd=? WHERE id=?",
+            "prompt_tokens=?, completion_tokens=?, cost_usd=?, trace_url=? WHERE id=?",
             (status, json.dumps(result or {}), error, now(),
-             prompt_tokens, completion_tokens, cost_usd, run_id),
+             prompt_tokens, completion_tokens, cost_usd, trace_url, run_id),
         )
 
 

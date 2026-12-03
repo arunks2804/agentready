@@ -182,11 +182,13 @@ def provider_status(settings: dict) -> dict:
             return {"connected": False, "error": str(e), "models": []}
     keychain_key = _keychain_api_key(provider)
     has_key = bool(keychain_key) or bool(settings.get("api_key")) or not info["needs_key"]
+    from . import langsmith_tracer
     return {
         "connected": has_key,
         "error": None if has_key else f"No API key set for {info['label']}.",
         "models": info["models"],
         "keychain_keys": {p: bool(_keychain_api_key(p)) for p in ("nvidia", "groq")},
+        "langsmith_key": langsmith_tracer.has_key(),
     }
 
 

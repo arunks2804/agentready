@@ -6,7 +6,7 @@ through here. Known problems go straight to scripts. Only unknown ones reach the
 import threading
 from pathlib import Path
 
-from . import agents, checks, fix_agent, jira_client, kg, llm, ollama, probe, rag, sandbox, simulation, store
+from . import agents, checks, fix_agent, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
 
 ANALYSIS_REPLY_TOKENS = 5000
 
@@ -138,24 +138,34 @@ def start_real(service, kind, source_run_id):
 def _run(service, kind, run_id, settings, source, runners):
     trace = []
     totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
+    tracer = langsmith_tracer.Tracer(
+        name=f"{kind} — {service['name']}",
+        inputs={"service": service["name"], "team": service.get("team", ""), "kind": kind, "run_id": run_id},
+    )
 
     def record(entry):
         trace.append(entry)
         store.save_trace(run_id, trace)
+        tracer.step(entry)
 
     try:
         status, result = runners[kind](service, run_id, settings, source, record, totals)
         model = (store.get_agent_run(run_id) or {}).get("model") or ""
         cost = llm.simulated_cost(model, totals["prompt_tokens"], totals["completion_tokens"])
+        trace_url = tracer.finish(status, totals)
         store.finish_agent_run(run_id, status, result,
                                prompt_tokens=totals["prompt_tokens"],
                                completion_tokens=totals["completion_tokens"],
-                               cost_usd=cost)
+                               cost_usd=cost,
+                               trace_url=trace_url)
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
+        tracer.finish("error", totals, error=str(error))
         store.finish_agent_run(run_id, "error", error=str(error))
     except Exception as error:  # A crashed run must never be left looking like it is still running.
         import traceback as _tb
-        store.finish_agent_run(run_id, "error", error=f"Unexpected failure: {error}\n{_tb.format_exc()}")
+        msg = f"Unexpected failure: {error}\n{_tb.format_exc()}"
+        tracer.finish("error", totals, error=msg)
+        store.finish_agent_run(run_id, "error", error=msg)
 
 
 def _existing(service):

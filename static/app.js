@@ -257,6 +257,9 @@ async function renderReadiness() {
         const steps = r.trace?.length ?? 0;
         const cost = r.cost_usd ? `$${r.cost_usd.toFixed(4)}` : "—";
         const statusDot = r.status === "done" || r.status === "passed" ? "good" : r.status === "running" ? "none" : r.status === "error" || r.status === "failed" ? "bad" : "none";
+        const traceCell = r.trace_url
+          ? `<a href="${esc(r.trace_url)}" target="_blank" rel="noopener" style="font-size:0.8em;white-space:nowrap">View ↗</a>`
+          : `<span style="color:var(--ink-3);font-size:0.8em">—</span>`;
         return `<tr>
           <td>${esc(kindLabel[r.kind] || r.kind)}</td>
           <td style="font-size:0.85em">${esc(r.model || "—")}</td>
@@ -264,10 +267,11 @@ async function renderReadiness() {
           <td class="num">${steps}</td>
           <td class="num">${dur !== null ? `${dur}s` : "—"}</td>
           <td class="num">${cost}</td>
+          <td>${traceCell}</td>
         </tr>`;
       }).join("");
       return `<section class="card" style="margin-top:16px"><h2>Agent runs</h2>
-        <div class="table-wrap"><table><thead><tr><th>Agent</th><th>Model</th><th>Status</th><th class="num">Steps</th><th class="num">Duration</th><th class="num">Est. cost</th></tr></thead>
+        <div class="table-wrap"><table><thead><tr><th>Agent</th><th>Model</th><th>Status</th><th class="num">Steps</th><th class="num">Duration</th><th class="num">Est. cost</th><th>Trace</th></tr></thead>
         <tbody>${rows}</tbody></table></div></section>`;
     })()}` : `
     <section class="card"><h2>Not assessed yet</h2>
@@ -440,6 +444,7 @@ async function renderSettings() {
   }
 
   const keychainKeys = status.keychain_keys || {};
+  const hasLangsmith = !!status.langsmith_key;
 
   function keychainBadge(providerKey) {
     const stored = keychainKeys[providerKey];
@@ -497,7 +502,18 @@ async function renderSettings() {
         ${number("gap_max_steps", "Gap Analysis Agent step limit")}${number("coding_max_steps", "Coding Agent step limit")}
         ${number("test_timeout_s", "Test timeout (seconds)")}
         <div class="wide actions"><button>Save settings</button><span class="muted" id="saved" role="status"></span></div>
-      </form><div class="error" id="settings-error" role="alert"></div></section>`;
+      </form><div class="error" id="settings-error" role="alert"></div></section>
+    <section class="card"><h2>Observability</h2>
+      <p class="muted" style="font-size:0.9em;margin-bottom:8px">LangSmith traces every agent run — tool calls, LLM inputs/outputs, token usage. Each run shows a "View ↗" link on the Readiness page.</p>
+      <div style="margin-bottom:6px">
+        <span style="font-size:0.9em">LangSmith</span>
+        ${hasLangsmith
+          ? `<span style="font-size:0.8em;color:var(--green,#2a9d5c);margin-left:6px">● key in Keychain</span>`
+          : `<span style="font-size:0.8em;color:var(--ink-2);margin-left:6px">○ not in Keychain</span>`}
+      </div>
+      <p class="muted" style="font-size:0.8em;margin-top:4px">To add: <code>security add-generic-password -a "langsmith" -s "agentready-langsmith" -w "KEY"</code></p>
+      <p class="muted" style="font-size:0.8em">Get your API key at <code>smith.langchain.com → Settings → API Keys</code></p>
+    </section>`;
 
   document.getElementById("provider-select").addEventListener("change", (e) => {
     const prov = e.target.value;
