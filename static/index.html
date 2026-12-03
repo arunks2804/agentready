@@ -22,13 +22,34 @@
           <span class="sr">Service</span>
           <select id="service-select"></select>
         </label>
+        <button class="ghost" id="register-btn" title="Register a new service">+ Add service</button>
         <button class="ghost" id="reset">Reset demo</button>
+
+        <dialog id="register-dialog" style="border:1px solid var(--line);border-radius:8px;padding:28px 32px;min-width:380px;background:var(--surface);color:var(--ink)">
+          <h2 style="margin:0 0 18px">Register service</h2>
+          <form id="register-form" method="dialog" style="display:flex;flex-direction:column;gap:12px">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Service name
+              <input name="name" required placeholder="e.g. payments-service" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Owner team
+              <input name="team" required placeholder="e.g. team-payments" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+            </label>
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Absolute path to repo
+              <input name="path" required placeholder="/Users/you/workspace/payments-service" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+            </label>
+            <p class="error" id="register-error" role="alert" style="margin:0"></p>
+            <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px">
+              <button type="button" class="ghost" id="register-cancel">Cancel</button>
+              <button type="submit">Register</button>
+            </div>
+          </form>
+        </dialog>
       </div>
     </div>
   <div class="mode-banner" id="mode-banner" hidden>Simulation mode. Agent steps use prepared data, and no AI model runs. Script checks and file fixes are real.</div>
   </header>
   <main id="view" tabindex="-1"></main>
   <div id="tooltip" role="status" hidden></div>
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

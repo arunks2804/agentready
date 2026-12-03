@@ -599,6 +599,29 @@ document.getElementById("reset").addEventListener("click", async () => {
 select.addEventListener("change", () => { current = select.value; route(); });
 addEventListener("hashchange", route);
 
+const registerDialog = document.getElementById("register-dialog");
+document.getElementById("register-btn").addEventListener("click", () => {
+  document.getElementById("register-error").textContent = "";
+  document.getElementById("register-form").reset();
+  registerDialog.showModal();
+});
+document.getElementById("register-cancel").addEventListener("click", () => registerDialog.close());
+document.getElementById("register-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  const errEl = document.getElementById("register-error");
+  errEl.textContent = "";
+  try {
+    const svc = await api("/services", { method: "POST", body: JSON.stringify(Object.fromEntries(fd)) });
+    registerDialog.close();
+    await loadServices();
+    current = svc.id;
+    select.value = current;
+    location.hash = "#/";
+    route();
+  } catch (err) { errEl.textContent = err.message; }
+});
+
 Promise.all([api("/dimensions"), loadServices(), api("/llm")]).then(([rows, , status]) => {
   dimensions = rows;
   showMode(status.settings.mode);
