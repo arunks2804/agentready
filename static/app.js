@@ -216,6 +216,7 @@ async function renderReadiness() {
       <p class="sub">Is this service ready for AI coding agents before stories are assigned to them?</p></div>
       <div class="page-actions">
         ${assessed ? `<button class="ghost" id="reassess" ${active ? "disabled" : ""}>Reassess</button>
+          ${!active && !s.agent_runs.some((r) => r.kind === "gap") ? `<button class="ghost" id="run-gap" ${active ? "disabled" : ""}>Run Gap Agent</button>` : ""}
           <a href="#/findings"><button class="ghost" tabindex="-1">Review Findings</button></a>
           <a href="#/coding"><button tabindex="-1">Validate with Coding Agent</button></a>`
         : `<button id="assess" ${active ? "disabled" : ""}>Assess Readiness</button>`}
@@ -281,6 +282,9 @@ async function renderReadiness() {
   };
   document.getElementById("assess")?.addEventListener("click", assess);
   document.getElementById("reassess")?.addEventListener("click", assess);
+  document.getElementById("run-gap")?.addEventListener("click", async () => {
+    try { await startAgent("gap"); renderReadiness(); } catch (error) { showError(error); }
+  });
   watch(active, renderReadiness);
 }
 
