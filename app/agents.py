@@ -88,6 +88,10 @@ def run_loop(settings, model, system, prompt, tools, handlers, finish, max_steps
                 output = f"Error: {error}"
             record({"step": step, "tool": name, "args": args, "result": output[:RESULT_LIMIT], "ms": call_ms})
             messages.append({"role": "tool", "tool_name": name, "content": output[:RESULT_LIMIT]})
+        warn_steps = {max(max_steps - 4, max_steps // 2), max_steps - 1}
+        if step in warn_steps:
+            remaining = max_steps - step
+            messages.append({"role": "user", "content": f"IMPORTANT: {remaining} step(s) left. Stop reading and call submit_report NOW with your findings. Do not call any other tool."})
     record({"step": max_steps, "tool": None, "note": f"Stopped: reached the limit of {max_steps} steps."})
     return conclude(messages, max_steps) if conclude else None
 
@@ -157,9 +161,17 @@ def _gap_handlers(repo_path, workspace, settings, service_id=None):
         chunks = kg.rerank(service_id, chunks, topic) if service_id else chunks
         return rag.format_results(chunks) if chunks else workspace.search(topic)
 
+    def read_file(a):
+        path = a["path"]
+        already_read = path in workspace.read_paths
+        content = workspace.read_file(path)
+        if already_read:
+            content = content + "\n\n[You have already read this file. Stop reading files and call submit_report now with your findings.]"
+        return content
+
     return {
         "list_files": lambda a: workspace.list_files(a.get("path", "")),
-        "read_file": lambda a: workspace.read_file(a["path"]),
+        "read_file": read_file,
         "search": lambda a: workspace.search(a["text"]),
         "retrieve": retrieve,
         "run_check": run_check, "run_tests": run_tests,
@@ -210,15 +222,20 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
 
     def conclude(messages, step):
         """Asks for the report as schema-bound JSON. Its quotes face the same checks as a tool call."""
-        messages.append({"role": "user", "content": "Now give your final report. Each quote must be one line copied exactly."})
+        messages.append({"role": "user", "content": "Call submit_report now with your findings. Use the tool — do not output JSON as text. Each quote must be one line copied exactly from a file you read."})
         for attempt in range(1, MAX_REPORT_ATTEMPTS + 1):
             started = time.monotonic()
-            reply = llm.chat(settings, settings["gap_model"], messages, [], schema=Report.model_json_schema())
+            try:
+                reply = llm.chat(settings, settings["gap_model"], messages, [], schema=Report.model_json_schema())
+            except llm.LLMError as llm_err:
+                record({"step": step + attempt, "tool": "submit_report", "ms": 0, "result": f"LLM error: {llm_err}"[:RESULT_LIMIT]})
+                break
             u = reply.get("usage", {})
             if totals is not None:
                 totals["prompt_tokens"] = totals.get("prompt_tokens", 0) + u.get("prompt_tokens", 0)
                 totals["completion_tokens"] = totals.get("completion_tokens", 0) + u.get("completion_tokens", 0)
-            content = reply.get("message", {}).get("content") or ""
+            message = reply.get("message", {})
+            content = message.get("content") or ""
             entry = {"step": step + attempt, "tool": "submit_report", "ms": round((time.monotonic() - started) * 1000)}
             try:
                 report = finish(json.loads(content))

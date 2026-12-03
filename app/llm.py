@@ -231,6 +231,12 @@ def _to_openai_messages(messages: list) -> list:
     return out
 
 
+def _strip_fences(text: str) -> str:
+    """Remove leading/trailing markdown code fences so JSON can be parsed directly."""
+    import re as _re
+    return _re.sub(r"^\s*```[a-z]*\s*|\s*```\s*$", "", text, flags=_re.DOTALL).strip()
+
+
 def _from_openai(resp: dict) -> dict:
     msg = resp["choices"][0]["message"]
     tool_calls = []
@@ -242,8 +248,14 @@ def _from_openai(resp: dict) -> dict:
             parsed = {}
         tool_calls.append({"function": {"name": tc["function"]["name"], "arguments": parsed}})
     usage = resp.get("usage") or {}
+    content = msg.get("content") or ""
+    if "<think>" in content:
+        import re as _re_think
+        content = _re_think.sub(r"<think>.*?</think>", "", content, flags=_re_think.DOTALL).strip()
+    if content.startswith("```"):
+        content = _strip_fences(content)
     return {
-        "message": {"role": "assistant", "content": msg.get("content") or "", "tool_calls": tool_calls},
+        "message": {"role": "assistant", "content": content, "tool_calls": tool_calls},
         "usage": {
             "prompt_tokens": usage.get("prompt_tokens", 0),
             "completion_tokens": usage.get("completion_tokens", 0),
@@ -264,10 +276,22 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
         "temperature": 0.1,
         "max_tokens": settings.get("num_predict", 1500),
     }
+    schema_call = False
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
-    if schema:
+    elif provider == "groq" and schema:
+        # For Groq conclude step (tools=[], schema set): force any tool call with "required".
+        # Groq validates the tool call arguments against the schema, giving us reliable JSON output.
+        # We then convert the tool call arguments back to plain JSON content for conclude() to parse.
+        body["tools"] = [{"type": "function", "function": {"name": "submit_report", "parameters": schema}}]
+        body["tool_choice"] = "required"
+        schema_call = True
+    elif provider == "groq":
+        # Groq rejects responses where the model calls a tool that wasn't declared;
+        # setting tool_choice:none prevents the model from generating tool calls.
+        body["tool_choice"] = "none"
+    if schema and provider != "groq":
         body["response_format"] = {"type": "json_object"}
 
     req = urllib.request.Request(
@@ -279,28 +303,86 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
             "User-Agent": "AgentReady/1.0",
         },
     )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return _from_openai(json.loads(r.read()))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode(errors="replace")[:400]
-        if e.code == 402 and provider == "nvidia":
-            raise LLMError(
-                "NVIDIA free credits exhausted. Add a payment method at build.nvidia.com "
-                "to continue, or switch to Groq or Bedrock in Settings."
-            ) from e
-        if e.code == 429 and provider == "groq" and "day" in detail.lower():
-            raise LLMError(
-                "Groq daily request limit reached. Free tier resets at midnight UTC. "
-                "Upgrade at console.groq.com or switch provider in Settings."
-            ) from e
-        if e.code == 429:
-            raise LLMError(
-                f"{provider} rate limit hit (429). AgentReady will retry automatically on the next run."
-            ) from e
-        raise LLMError(f"{provider} returned {e.code}: {detail}") from e
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise LLMError(f"Could not reach {provider}: {e}") from e
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                resp = _from_openai(json.loads(r.read()))
+                if schema_call:
+                    # Convert the forced submit_report tool call back to plain JSON content.
+                    tcs = resp.get("message", {}).get("tool_calls") or []
+                    if tcs:
+                        args = tcs[0]["function"].get("arguments", {})
+                        resp["message"] = {
+                            "role": "assistant",
+                            "content": json.dumps(args) if isinstance(args, dict) else str(args),
+                            "tool_calls": [],
+                        }
+                return resp
+        except urllib.error.HTTPError as e:
+            raw_detail = e.read().decode(errors="replace")
+            detail = raw_detail[:400]
+            # Groq rejects when a model's tool call doesn't match the expected format.
+            # failed_generation contains the raw output — extract the tool name and args
+            # from either OpenAI-JSON or XML-style (<tool_call><function=name><parameters>{...})
+            # and return as a proper tool call (main loop) or as content (conclude/schema_call).
+            if e.code == 400 and provider == "groq":
+                try:
+                    err_obj = json.loads(raw_detail).get("error", {})
+                    if err_obj.get("code") == "tool_use_failed":
+                        failed_gen = err_obj.get("failed_generation", "")
+                        if failed_gen:
+                            import re as _re_recover
+                            xml_match = _re_recover.search(
+                                r'<function=(\w+)>.*?<parameters>\s*(\{.*\})\s*(?:</parameters>|$)',
+                                failed_gen, _re_recover.DOTALL,
+                            )
+                            if xml_match:
+                                tool_name = xml_match.group(1)
+                                args: Any = json.loads(xml_match.group(2))
+                            else:
+                                tool_data = json.loads(failed_gen)
+                                tool_name = tool_data.get("name", "")
+                                args = tool_data.get("arguments", {})
+                            if schema_call:
+                                # Conclude step: return args as JSON content
+                                content_out = json.dumps(args) if isinstance(args, dict) else str(args)
+                                return {
+                                    "message": {"role": "assistant", "content": content_out, "tool_calls": []},
+                                    "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+                                }
+                            elif tool_name:
+                                # Main loop: return as a proper tool call
+                                return {
+                                    "message": {"role": "assistant", "content": "", "tool_calls": [
+                                        {"function": {"name": tool_name, "arguments": args}},
+                                    ]},
+                                    "usage": {"prompt_tokens": 0, "completion_tokens": 0},
+                                }
+                except (json.JSONDecodeError, KeyError, TypeError):
+                    pass
+            is_itpm = e.code == 429 and ("per_minute" in detail or "per minute" in detail.lower() or "itpm" in detail.lower())
+            if is_itpm and attempt < 2:
+                # Input-tokens-per-minute limit: wait for the bucket to refill.
+                time.sleep(62)
+                continue
+            if e.code == 402 and provider == "nvidia":
+                raise LLMError(
+                    "NVIDIA free credits exhausted. Add a payment method at build.nvidia.com "
+                    "to continue, or switch to Groq or Bedrock in Settings."
+                ) from e
+            if e.code == 429 and provider == "groq" and "day" in detail.lower() and not is_itpm:
+                raise LLMError(
+                    "Groq daily request limit reached. Free tier resets at midnight UTC. "
+                    "Upgrade at console.groq.com or switch provider in Settings."
+                ) from e
+            if e.code == 429:
+                raise LLMError(
+                    f"{provider} rate limit hit (429). AgentReady will retry automatically on the next run."
+                ) from e
+            raise LLMError(f"{provider} returned {e.code}: {detail}") from e
+        except (urllib.error.URLError, TimeoutError, OSError) as e:
+            raise LLMError(f"Could not reach {provider}: {e}") from e
+    raise LLMError(f"{provider} input-token-per-minute limit hit repeatedly. Try again in a few minutes.")
 
 
 # ── AWS Bedrock ───────────────────────────────────────────────────────────────

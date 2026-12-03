@@ -154,7 +154,8 @@ def _run(service, kind, run_id, settings, source, runners):
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
         store.finish_agent_run(run_id, "error", error=str(error))
     except Exception as error:  # A crashed run must never be left looking like it is still running.
-        store.finish_agent_run(run_id, "error", error=f"Unexpected failure: {error}")
+        import traceback as _tb
+        store.finish_agent_run(run_id, "error", error=f"Unexpected failure: {error}\n{_tb.format_exc()}")
 
 
 def _existing(service):

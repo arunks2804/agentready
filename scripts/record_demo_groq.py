@@ -69,8 +69,9 @@ def _latest_run(service_id: str, kind: str) -> dict | None:
 def _wait_for_run(run_id: int, label: str) -> dict:
     for _ in range(AGENT_TIMEOUT_MS // 2000):
         run = _api(f"/agent-runs/{run_id}")
-        if run["status"] == "error":
-            raise RuntimeError(f"{label} errored: {run.get('error', 'unknown error')}")
+        if run["status"] in ("error", "failed"):
+            detail = run.get("error") or (run.get("result") or {}).get("note") or "unknown error"
+            raise RuntimeError(f"{label} {run['status']}: {detail}")
         if run["status"] not in ("running", "queued"):
             return run
         time.sleep(2)
@@ -232,18 +233,30 @@ def run(args) -> Path | None:
         ctx = browser.new_context(**ctx_opts)
         page = ctx.new_page()
         narrator.t0 = time.monotonic()
-        # Switch the fresh server to real mode (Groq) before anything else.
-        # The key is read from macOS Keychain by the app — no plaintext needed here.
-        _api("/settings", "PUT", {
-            "mode": "real", "provider": "groq",
-            "api_key": "",  # app reads from Keychain
-            "aws_region": "us-east-1", "base_url": "http://localhost:11434",
-            # qwen/qwen3.8-27b is available on this Groq account and supports tool calls
-            "allowed_models": ["qwen/qwen3.8-27b"], "timeout_s": 300, "run_budget_s": 1200,
-            "num_ctx": 12288, "num_predict": 1500,
-            "gap_max_steps": 10, "coding_max_steps": 14,
-            "test_timeout_s": 30,
-        })
+        # Switch the fresh server to the right provider before anything else.
+        if args.ollama:
+            # Local Ollama — llama3.1:8b for exact quoting, no thinking overhead
+            _api("/settings", "PUT", {
+                "mode": "real", "provider": "ollama",
+                "api_key": "", "aws_region": "us-east-1",
+                "base_url": "http://localhost:11434",
+                "allowed_models": ["llama3.1:8b"], "timeout_s": 300, "run_budget_s": 1800,
+                "num_ctx": 16384, "num_predict": 2048,
+                "gap_max_steps": 12, "coding_max_steps": 14,
+                "test_timeout_s": 30,
+            })
+        else:
+            # Groq — API key read from macOS Keychain by the app
+            _api("/settings", "PUT", {
+                "mode": "real", "provider": "groq",
+                "api_key": "",
+                "aws_region": "us-east-1", "base_url": "http://localhost:11434",
+                # openai/gpt-oss-120b: larger model for better instruction following
+                "allowed_models": ["openai/gpt-oss-120b"], "timeout_s": 300, "run_budget_s": 1200,
+                "num_ctx": 12288, "num_predict": 2048,
+                "gap_max_steps": 15, "coding_max_steps": 15,
+                "test_timeout_s": 30,
+            })
 
         page.set_default_timeout(60_000)
         page.goto(BASE, wait_until="networkidle")
@@ -257,12 +270,13 @@ def run(args) -> Path | None:
         d.install()
 
         # ── Opening slide ────────────────────────────────────────────────────
+        provider_note = "Local Ollama · Llama 3.1 8B · Real Jira lifecycle · NovaPay payments-service" if args.ollama else "Live Groq · GPT-OSS 120B · Real Jira lifecycle · NovaPay payments-service"
         d.slide(
             '<div class="kicker">NovaPay · payments-service</div>'
             '<h1>AgentReady</h1>'
             '<p class="lead">Find gaps before AI coding agents are assigned work. '
             'Fix them. Prove the fix. Close the ticket.</p>'
-            '<div class="note">Live Groq · Qwen 3.8 27B · Real Jira lifecycle · NovaPay payments-service</div>'
+            f'<div class="note">{provider_note}</div>'
         )
         with Scene(d, "This is AgentReady. It finds gaps in a service before AI coding agents "
                       "are assigned work on it, fixes those gaps, and proves the fix through "
@@ -294,10 +308,13 @@ def run(args) -> Path | None:
         page.evaluate("typeof route === 'function' && route()")  # soft re-render to show banner
 
         # Wait for the gap agent to complete (real Groq call)
-        with Scene(d, "The Gap Analysis Agent is running now on Groq. It reads the payments "
-                      "service source files, the OpenAPI contract, and the README, looking "
+        with Scene(d, "The Gap Analysis Agent is running now on Groq with GPT-OSS 120B. It reads the "
+                      "payments service source files, the OpenAPI contract, and the README, looking "
                       "for documentation that is wrong or missing.", pad=1.0):
             gap_run = _wait_for_run(gap_run_id, "Gap agent")
+            gap_outcomes = (gap_run.get("result") or {}).get("outcomes", [])
+            if not gap_outcomes:
+                raise RuntimeError("Gap agent completed but found no findings — cannot proceed to fix.")
 
         # ── Show findings ────────────────────────────────────────────────────
         d.go("#/findings", "Findings")
@@ -436,7 +453,7 @@ def run(args) -> Path | None:
             '<div class="kicker">AgentReady</div>'
             '<h2>Gap found. Jira raised. Fix applied. Recheck passed. Ticket closed.</h2>'
             '<ul>'
-            '<li>Gap agent runs on <b>Groq · Qwen 3.8 27B</b> — real model, real files</li>'
+            '<li>Gap agent runs on <b>Groq · GPT-OSS 120B</b> — real model, real files</li>'
             '<li>Jira lifecycle is <b>fully automated</b> — no manual transitions</li>'
             '<li>Fix is <b>minimal and targeted</b> — only what the finding said</li>'
             '<li>Closed by <b>reassessment</b>, not by the team marking it done</li>'
@@ -487,6 +504,7 @@ if __name__ == "__main__":
     ap.add_argument("--silent", action="store_true", help="record video without narration")
     ap.add_argument("--voice", default="en_GB-cori-high")
     ap.add_argument("--speed", type=float, default=0.95, help="Piper length_scale (>1 is slower)")
+    ap.add_argument("--ollama", action="store_true", help="use local Ollama instead of Groq")
     a = ap.parse_args()
 
     started = time.time()

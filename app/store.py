@@ -566,7 +566,7 @@ def set_finding_jira_keys(finding_id: int, jira_key: str | None = None, jira_epi
 def get_finding(finding_id: int) -> dict | None:
     with connect() as conn:
         row = conn.execute("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
-        return dict(row) if row else None
+        return _decode_finding(dict(row)) if row else None
 
 
 def resolve_agent_finding(finding_id, resolved, reason):
