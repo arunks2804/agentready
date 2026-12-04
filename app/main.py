@@ -311,8 +311,9 @@ def get_service(service_id: str):
 
 @app.post("/api/services/{service_id}/assess")
 def assess_service(service_id: str):
-    _require_service(service_id)
-    store.assess(service_id, "reassessment")
+    service = _require_service(service_id)
+    _assessment_id, new_finding_ids = store.assess(service_id, "reassessment")
+    jobs.jira_create_script_stories(service, new_finding_ids)
     return store.service_detail(service_id)
 
 

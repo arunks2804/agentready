@@ -265,6 +265,22 @@ def _jira_create_gap_story(service: dict, finding: dict, epic_key: str | None) -
         return None
 
 
+def jira_create_script_stories(service: dict, new_finding_ids: list) -> None:
+    """Create Jira stories for newly created script findings (no epic — script checks are atomic)."""
+    if not new_finding_ids:
+        return
+    for fid in new_finding_ids:
+        try:
+            finding = store.get_finding(fid)
+            if not finding or finding.get("jira_key"):
+                continue
+            story_key = _jira_create_gap_story(service, finding, epic_key=None)
+            if story_key:
+                store.set_finding_jira_keys(fid, jira_key=story_key)
+        except Exception:
+            pass  # Jira is best-effort; never block an assessment
+
+
 def run_gap(service, run_id, settings, _source, record, totals=None):
     # Index the repo for RAG + KG before the agent starts reading files.
     rag.index_service(service["id"], service["path"])

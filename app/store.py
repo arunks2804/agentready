@@ -187,9 +187,10 @@ def _load_task(service):
     return task, SAMPLES / "tasks" / service["id"]
 
 
-def _reconcile(conn, service, results, run):
-    """Update findings from an assessment. Only this path can verify a finding."""
+def _reconcile(conn, service, results, run) -> list[int]:
+    """Update findings from an assessment. Returns IDs of newly created findings."""
     blocked_check = run["blocked_check"] if run else None
+    new_ids: list[int] = []
     for result in results:
         check_id = result["check_id"]
         task_blocked_here = check_id == blocked_check
@@ -218,6 +219,7 @@ def _reconcile(conn, service, results, run):
             conn.execute("UPDATE findings SET closure=? WHERE id=?",
                          (f"Readiness check passes: {result['title']}", cursor.lastrowid))
             _event(conn, service["id"], cursor.lastrowid, "found", f"{result['title']}: failing")
+            new_ids.append(cursor.lastrowid)
         elif failing:
             status = row["status"]
             reopened = status in ("awaiting_verification", "verified")
@@ -239,6 +241,7 @@ def _reconcile(conn, service, results, run):
                 (result["severity"], json.dumps(evidence), now(), row["id"]),
             )
             _event(conn, service["id"], row["id"], "verified", f"{result['title']}: passes on reassessment")
+    return new_ids
 
 
 def assess(service_id, trigger):
@@ -261,10 +264,10 @@ def assess(service_id, trigger):
                     (service_id, cursor.lastrowid, task["id"], task["title"], run["status"], run["blocked_check"],
                      run["blocked_dimension"], json.dumps(run["steps"]), run["duration_ms"], now()),
                 )
-            _reconcile(conn, service, results, run)
+            new_finding_ids = _reconcile(conn, service, results, run)
             outcome = run["status"] if run else "not measured"
             _event(conn, service_id, None, "assessed", f"Score {overall}, task {outcome}")
-        return cursor.lastrowid
+        return cursor.lastrowid, new_finding_ids
 
 
 def register_service(service_id, name, team, path, kind, assess_now=False, github_url=None):

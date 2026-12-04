@@ -214,7 +214,7 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
                     problems.append(problem)
             if finding.existing_finding_id is not None and finding.existing_finding_id not in existing_ids:
                 problems.append(f"Finding {finding.existing_finding_id} does not exist.")
-            if not [p for c in finding.evidence if citation_problem(c)]:
+            if not [c for c in finding.evidence if citation_problem(c)]:
                 valid.append(finding)
         if problems and len(attempts) < MAX_REPORT_ATTEMPTS:
             raise ValueError("Report rejected. Copy quotes exactly from the file. " + " ".join(problems))
