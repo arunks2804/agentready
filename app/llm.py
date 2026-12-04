@@ -18,19 +18,27 @@ _KEYCHAIN_SERVICES = {
     "groq":   ("agentready-groq",   "groq"),
 }
 
+_ENV_KEYS = {
+    "nvidia": "NVIDIA_API_KEY",
+    "groq":   "GROQ_API_KEY",
+}
+
 def _keychain_api_key(provider: str) -> str:
+    import os
     entry = _KEYCHAIN_SERVICES.get(provider)
-    if not entry:
-        return ""
-    service, account = entry
-    try:
-        result = subprocess.run(
-            ["security", "find-generic-password", "-a", account, "-s", service, "-w"],
-            capture_output=True, text=True, timeout=5,
-        )
-        return result.stdout.strip() if result.returncode == 0 else ""
-    except Exception:
-        return ""
+    if entry:
+        service, account = entry
+        try:
+            result = subprocess.run(
+                ["security", "find-generic-password", "-a", account, "-s", service, "-w"],
+                capture_output=True, text=True, timeout=5,
+            )
+            if result.returncode == 0 and result.stdout.strip():
+                return result.stdout.strip()
+        except Exception:
+            pass
+    # Fallback: env var (set by /api/keys on non-macOS or as override)
+    return os.environ.get(_ENV_KEYS.get(provider, ""), "")
 
 # ── Rate limiter ──────────────────────────────────────────────────────────────
 # Sliding 60-second window per provider. Stays 2 req below the published limit.
@@ -70,6 +78,9 @@ MODEL_PRICE: dict[str, dict] = {
     "mistralai/mistral-large-4-1t-a52b":        {"input": 2.00,  "output": 6.00},
     "llama-3.3-70b-versatile":                  {"input": 0.59,  "output": 0.79},
     "llama-3.1-8b-instant":                     {"input": 0.05,  "output": 0.08},
+    "openai/gpt-oss-120b":                      {"input": 0.90,  "output": 1.80},
+    "openai/gpt-oss-20b":                       {"input": 0.20,  "output": 0.40},
+    "qwen/qwen3.8-27b":                         {"input": 0.40,  "output": 0.80},
     "anthropic.claude-haiku-4-5":               {"input": 0.80,  "output": 4.00},
     "anthropic.claude-3-5-haiku-20241022":      {"input": 0.80,  "output": 4.00},
     "amazon.nova-lite-v1:0":                    {"input": 0.06,  "output": 0.24},
@@ -91,6 +102,9 @@ MODEL_PROFILE: dict[str, dict] = {
     "mistralai/mistral-large-4-1t-a52b":        {"reasoning": 3, "coding": 3, "speed": 2},
     "llama-3.3-70b-versatile":                  {"reasoning": 3, "coding": 3, "speed": 2},
     "llama-3.1-8b-instant":                     {"reasoning": 1, "coding": 2, "speed": 3},
+    "openai/gpt-oss-120b":                      {"reasoning": 2, "coding": 3, "speed": 2},
+    "openai/gpt-oss-20b":                       {"reasoning": 1, "coding": 2, "speed": 3},
+    "qwen/qwen3.8-27b":                         {"reasoning": 3, "coding": 3, "speed": 3},
     "anthropic.claude-haiku-4-5":               {"reasoning": 2, "coding": 3, "speed": 3},
     "anthropic.claude-3-5-haiku-20241022":      {"reasoning": 3, "coding": 3, "speed": 2},
     "amazon.nova-lite-v1:0":                    {"reasoning": 1, "coding": 1, "speed": 3},
@@ -98,15 +112,33 @@ MODEL_PROFILE: dict[str, dict] = {
 
 
 def route_model(settings: dict, task: str) -> str:
-    """Pick the best allowed model for a task ('gap' or 'coding').
+    """Pick the best model for a task across all configured providers.
 
-    'allowed_models' is the pool the user has enabled. Empty means use all
-    provider models. The router scores each candidate and picks the highest.
+    If 'allowed_models' is set it acts as an explicit allowlist (cross-provider).
+    Otherwise the pool is built from every provider that has a key configured.
+    Falls back to the single selected provider if nothing else is available.
     """
-    provider = settings.get("provider", "ollama")
-    pool = settings.get("allowed_models") or [
-        m["name"] for m in PROVIDERS.get(provider, {}).get("models", [])
-    ]
+    allowed = settings.get("allowed_models") or []
+    if allowed:
+        pool = allowed
+    else:
+        # Build from all providers that have keys (or don't need them) and are reachable
+        pool = []
+        for pname, pinfo in PROVIDERS.items():
+            if pname == "ollama":
+                continue
+            if pname == "bedrock":
+                try:
+                    import boto3  # noqa: F401
+                except ImportError:
+                    continue
+            has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
+            if has_key:
+                pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
+    if not pool:
+        # Last-resort fallback: current provider's models
+        provider = settings.get("provider", "ollama")
+        pool = [m["name"] for m in PROVIDERS.get(provider, {}).get("models", [])]
     if not pool:
         return ""
     dim = "reasoning" if task == "gap" else "coding"
@@ -123,7 +155,7 @@ PROVIDERS: dict[str, dict] = {
         "models": [
             {"name": "nvidia/nemotron-3.5-lightning-30b-a3b", "label": "Nemotron Lightning 30B — fast, free", "usable": True},
             {"name": "nvidia/nemotron-3.5-super-vl-120b-a12b", "label": "Nemotron Super 120B — capable, free", "usable": True},
-            {"name": "mistralai/mistral-large-4-1t-a52b", "label": "Mistral Large 4 — reasoning, free", "usable": True},
+            {"name": "mistralai/mistral-large-4-1t-a52b", "label": "Mistral Large 4 — times out on NVIDIA", "usable": False},
         ],
     },
     "groq": {
@@ -131,8 +163,10 @@ PROVIDERS: dict[str, dict] = {
         "base_url": "https://api.groq.com/openai/v1",
         "needs_key": True,
         "models": [
-            {"name": "llama-3.3-70b-versatile", "label": "Llama 3.3 70B — versatile, free", "usable": True},
-            {"name": "llama-3.1-8b-instant", "label": "Llama 3.1 8B — fast, free", "usable": True},
+            {"name": "openai/gpt-oss-120b", "label": "GPT OSS 120B — capable, free", "usable": True},
+            {"name": "openai/gpt-oss-20b", "label": "GPT OSS 20B — fast, free", "usable": True},
+            {"name": "qwen/qwen3.8-27b", "label": "Qwen 3.8 27B — non-standard tool calls", "usable": False},
+            {"name": "llama-3.3-70b-versatile", "label": "Llama 3.3 70B — not available on Groq", "usable": False},
         ],
     },
     "bedrock": {
@@ -158,13 +192,22 @@ class LLMError(RuntimeError):
     pass
 
 
+def _provider_for_model(model: str) -> str:
+    """Return the provider name that owns this model, or '' if unknown."""
+    for pname, pinfo in PROVIDERS.items():
+        if any(m["name"] == model for m in pinfo["models"]):
+            return pname
+    return ""
+
+
 def chat(settings: dict, model: str, messages: list, tools: list, schema=None) -> dict:
-    provider = settings.get("provider", "ollama")
+    # Derive provider from the model name so cross-provider routing works.
+    provider = _provider_for_model(model) or settings.get("provider", "ollama")
     if provider == "ollama":
         from . import ollama
         return ollama.chat(settings, model, messages, tools, schema)
     if provider in ("nvidia", "groq"):
-        return _openai_chat(settings, model, messages, tools, schema)
+        return _openai_chat(settings, model, messages, tools, schema, provider=provider)
     if provider == "bedrock":
         return _bedrock_chat(settings, model, messages, tools)
     raise LLMError(f"Unknown provider: {provider}")
@@ -173,21 +216,46 @@ def chat(settings: dict, model: str, messages: list, tools: list, schema=None) -
 def provider_status(settings: dict) -> dict:
     provider = settings.get("provider", "ollama")
     info = PROVIDERS.get(provider, PROVIDERS["ollama"])
+    keychain_keys = {p: bool(_keychain_api_key(p)) for p in ("nvidia", "groq")}
+
+    # All models available across every configured provider (for cross-provider routing display)
+    _has_boto3 = True
+    try:
+        import boto3  # noqa: F401
+    except ImportError:
+        _has_boto3 = False
+    all_available_models: list[dict] = []
+    for pname, pinfo in PROVIDERS.items():
+        if pname == "ollama":
+            continue
+        if pname == "bedrock" and not _has_boto3:
+            continue
+        has = keychain_keys.get(pname, False) if pinfo["needs_key"] else True
+        if has:
+            for m in pinfo["models"]:
+                if m.get("usable", True):
+                    all_available_models.append({**m, "provider": pname})
+
+    from . import langsmith_tracer
     if provider == "ollama":
         from . import ollama
         try:
             models = ollama.installed_models(settings.get("base_url", "http://localhost:11434"))
-            return {"connected": True, "error": None, "models": models}
+            return {"connected": True, "error": None, "models": models,
+                    "keychain_keys": keychain_keys, "langsmith_key": langsmith_tracer.has_key(),
+                    "all_available_models": all_available_models}
         except ollama.OllamaError as e:
-            return {"connected": False, "error": str(e), "models": []}
+            return {"connected": False, "error": str(e), "models": [],
+                    "keychain_keys": keychain_keys, "langsmith_key": langsmith_tracer.has_key(),
+                    "all_available_models": all_available_models}
     keychain_key = _keychain_api_key(provider)
     has_key = bool(keychain_key) or bool(settings.get("api_key")) or not info["needs_key"]
-    from . import langsmith_tracer
     return {
         "connected": has_key,
         "error": None if has_key else f"No API key set for {info['label']}.",
         "models": info["models"],
-        "keychain_keys": {p: bool(_keychain_api_key(p)) for p in ("nvidia", "groq")},
+        "all_available_models": all_available_models,
+        "keychain_keys": keychain_keys,
         "langsmith_key": langsmith_tracer.has_key(),
     }
 
@@ -218,7 +286,9 @@ def _to_openai_messages(messages: list) -> list:
                     })
                 out.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": oa_calls})
             else:
-                out.append({"role": "assistant", "content": msg.get("content") or ""})
+                content = msg.get("content") or ""
+                if content:  # skip empty no-op assistant turns (NVIDIA rejects them)
+                    out.append({"role": "assistant", "content": content})
         elif role == "tool":
             name = msg.get("tool_name", "")
             cid = None
@@ -231,6 +301,27 @@ def _to_openai_messages(messages: list) -> list:
                 cid, _ = pending.pop(0)
             out.append({"role": "tool", "tool_call_id": cid or "call_0", "content": msg.get("content") or ""})
     return out
+
+
+def _resolve_refs(schema: dict) -> dict:
+    """Flatten $defs/$ref into a schema with no $ref links (required by NVIDIA and strict APIs)."""
+    import copy
+    schema = copy.deepcopy(schema)
+    defs = schema.pop("$defs", {})
+
+    def _resolve(obj: Any) -> Any:
+        if isinstance(obj, dict):
+            if "$ref" in obj:
+                ref = obj["$ref"]
+                if ref.startswith("#/$defs/"):
+                    name = ref[len("#/$defs/"):]
+                    return _resolve(copy.deepcopy(defs.get(name, {})))
+            return {k: _resolve(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_resolve(item) for item in obj]
+        return obj
+
+    return _resolve(schema)
 
 
 def _strip_fences(text: str) -> str:
@@ -265,8 +356,9 @@ def _from_openai(resp: dict) -> dict:
     }
 
 
-def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema=None) -> dict:
-    provider = settings.get("provider", "nvidia")
+def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema=None, provider: str = "") -> dict:
+    if not provider:
+        provider = settings.get("provider", "nvidia")
     _rate_limit(provider)
     base_url = PROVIDERS[provider]["base_url"]
     api_key = _keychain_api_key(provider) or settings.get("api_key", "")
@@ -282,19 +374,18 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"
-    elif provider == "groq" and schema:
-        # For Groq conclude step (tools=[], schema set): force any tool call with "required".
-        # Groq validates the tool call arguments against the schema, giving us reliable JSON output.
-        # We then convert the tool call arguments back to plain JSON content for conclude() to parse.
-        body["tools"] = [{"type": "function", "function": {"name": "submit_report", "parameters": schema}}]
+    elif schema:
+        # Conclude step (tools=[], schema set): force a tool call so the model returns
+        # structured JSON that we can parse reliably. Works on NVIDIA, Groq, and similar
+        # OpenAI-compatible providers. We convert the tool call arguments back to plain
+        # JSON content for conclude() to parse.
+        body["tools"] = [{"type": "function", "function": {"name": "submit_report", "parameters": _resolve_refs(schema)}}]
         body["tool_choice"] = "required"
         schema_call = True
     elif provider == "groq":
         # Groq rejects responses where the model calls a tool that wasn't declared;
         # setting tool_choice:none prevents the model from generating tool calls.
         body["tool_choice"] = "none"
-    if schema and provider != "groq":
-        body["response_format"] = {"type": "json_object"}
 
     req = urllib.request.Request(
         f"{base_url}/chat/completions",
@@ -329,18 +420,28 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
             # and return as a proper tool call (main loop) or as content (conclude/schema_call).
             if e.code == 400 and provider == "groq":
                 try:
-                    err_obj = json.loads(raw_detail).get("error", {})
+                    err_obj = json.loads(raw_detail, strict=False).get("error", {})
                     if err_obj.get("code") == "tool_use_failed":
                         failed_gen = err_obj.get("failed_generation", "")
                         if failed_gen:
                             import re as _re_recover
+                            # Try <parameters>{JSON}</parameters> style first
                             xml_match = _re_recover.search(
                                 r'<function=(\w+)>.*?<parameters>\s*(\{.*\})\s*(?:</parameters>|$)',
+                                failed_gen, _re_recover.DOTALL,
+                            )
+                            # Try < parameter=key>value</parameter> style (Qwen/Groq)
+                            kv_fn = _re_recover.search(r'<function=(\w+)>', failed_gen)
+                            kv_params = _re_recover.findall(
+                                r'<\s*parameter=(\w+)\s*>\s*(.*?)\s*</parameter>',
                                 failed_gen, _re_recover.DOTALL,
                             )
                             if xml_match:
                                 tool_name = xml_match.group(1)
                                 args: Any = json.loads(xml_match.group(2))
+                            elif kv_fn and kv_params:
+                                tool_name = kv_fn.group(1)
+                                args = {k: v.strip() for k, v in kv_params}
                             else:
                                 tool_data = json.loads(failed_gen)
                                 tool_name = tool_data.get("name", "")

@@ -93,6 +93,25 @@ CREATE TABLE IF NOT EXISTS kg_edges (
 );
 CREATE INDEX IF NOT EXISTS kg_edges_service ON kg_edges (service_id);
 CREATE INDEX IF NOT EXISTS kg_edges_target ON kg_edges (service_id, target);
+CREATE TABLE IF NOT EXISTS model_registry (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  model TEXT NOT NULL,
+  agent_type TEXT NOT NULL,
+  prompt_hash TEXT NOT NULL,
+  run_count INTEGER NOT NULL DEFAULT 0,
+  failure_count INTEGER NOT NULL DEFAULT 0,
+  avg_precision REAL,
+  avg_recall REAL,
+  avg_f1 REAL,
+  avg_hallucination_rate REAL,
+  avg_cost_usd REAL,
+  avg_steps REAL,
+  avg_duration_s REAL,
+  p50_latency_ms REAL,
+  p95_latency_ms REAL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (model, agent_type, prompt_hash)
+);
 """
 
 
@@ -117,9 +136,21 @@ def init_db():
                           ("jira_epic_key", "TEXT"),
                           ("jira_key", "TEXT"),
                           ("trace_url", "TEXT"),
-                          ("github_url", "TEXT")]:
+                          ("github_url", "TEXT"),
+                          ("eval_precision", "REAL"),
+                          ("eval_recall", "REAL"),
+                          ("eval_f1", "REAL"),
+                          ("eval_tp", "INTEGER"),
+                          ("eval_fp", "INTEGER"),
+                          ("eval_fn", "INTEGER"),
+                          ("eval_gt_count", "INTEGER"),
+                          ("hallucination_count", "INTEGER NOT NULL DEFAULT 0"),
+                          ("citation_attempts", "INTEGER NOT NULL DEFAULT 0"),
+                          ("system_prompt_hash", "TEXT")]:
             try:
-                if col in ("prompt_tokens", "completion_tokens", "cost_usd", "trace_url"):
+                if col in ("prompt_tokens", "completion_tokens", "cost_usd", "trace_url",
+                           "eval_precision", "eval_recall", "eval_f1", "eval_tp", "eval_fp", "eval_fn", "eval_gt_count",
+                           "hallucination_count", "citation_attempts", "system_prompt_hash"):
                     tbl = "agent_runs"
                 elif col == "github_url":
                     tbl = "services"
@@ -474,14 +505,106 @@ def save_trace(run_id, trace):
 
 
 def finish_agent_run(run_id, status, result=None, error=None,
-                     prompt_tokens=0, completion_tokens=0, cost_usd=0.0, trace_url=None):
+                     prompt_tokens=0, completion_tokens=0, cost_usd=0.0, trace_url=None,
+                     system_prompt_hash=None):
     with connect() as conn:
         conn.execute(
             "UPDATE agent_runs SET status=?, result=?, error=?, finished_at=?, "
-            "prompt_tokens=?, completion_tokens=?, cost_usd=?, trace_url=? WHERE id=?",
+            "prompt_tokens=?, completion_tokens=?, cost_usd=?, trace_url=?, system_prompt_hash=? WHERE id=?",
             (status, json.dumps(result or {}), error, now(),
-             prompt_tokens, completion_tokens, cost_usd, trace_url, run_id),
+             prompt_tokens, completion_tokens, cost_usd, trace_url, system_prompt_hash, run_id),
         )
+
+
+def save_eval_scores(run_id, precision, recall, f1, tp, fp, fn, gt_count):
+    with connect() as conn:
+        conn.execute(
+            "UPDATE agent_runs SET eval_precision=?, eval_recall=?, eval_f1=?, "
+            "eval_tp=?, eval_fp=?, eval_fn=?, eval_gt_count=? WHERE id=?",
+            (precision, recall, f1, tp, fp, fn, gt_count, run_id),
+        )
+
+
+def save_hallucination_stats(run_id, hallucination_count, citation_attempts):
+    with connect() as conn:
+        conn.execute(
+            "UPDATE agent_runs SET hallucination_count=?, citation_attempts=? WHERE id=?",
+            (hallucination_count, citation_attempts, run_id),
+        )
+
+
+def upsert_model_registry(model, agent_type, prompt_hash):
+    """Recompute aggregated registry row from all completed runs for this (model, agent_type, prompt_hash)."""
+    with connect() as conn:
+        rows = _rows(conn,
+            "SELECT * FROM agent_runs WHERE model=? AND kind=? AND system_prompt_hash=? AND status IN ('completed','failed')",
+            model, agent_type, prompt_hash,
+        )
+        if not rows:
+            return
+        run_count = len(rows)
+        failure_count = sum(1 for r in rows if r["status"] == "failed")
+        done = [r for r in rows if r["status"] == "completed"]
+
+        def _avg(key):
+            vals = [r[key] for r in done if r.get(key) is not None]
+            return sum(vals) / len(vals) if vals else None
+
+        avg_precision = _avg("eval_precision")
+        avg_recall = _avg("eval_recall")
+        avg_f1 = _avg("eval_f1")
+
+        hall_rates = [r["hallucination_count"] / r["citation_attempts"]
+                      for r in done if r.get("citation_attempts")]
+        avg_hallucination_rate = sum(hall_rates) / len(hall_rates) if hall_rates else None
+
+        avg_cost_usd = _avg("cost_usd")
+
+        step_counts = []
+        durations = []
+        all_step_ms = []
+        for r in done:
+            trace = json.loads(r["trace"]) if isinstance(r["trace"], str) else r.get("trace", [])
+            step_counts.append(len(trace))
+            if r.get("started_at") and r.get("finished_at"):
+                try:
+                    from datetime import datetime, timezone
+                    s = datetime.fromisoformat(r["started_at"])
+                    f = datetime.fromisoformat(r["finished_at"])
+                    durations.append((f - s).total_seconds())
+                except Exception:
+                    pass
+            for step in trace:
+                if step.get("ms"):
+                    all_step_ms.append(step["ms"])
+
+        avg_steps = sum(step_counts) / len(step_counts) if step_counts else None
+        avg_duration_s = sum(durations) / len(durations) if durations else None
+        all_step_ms.sort()
+        p50 = all_step_ms[int(len(all_step_ms) * 0.50)] if all_step_ms else None
+        p95 = all_step_ms[int(len(all_step_ms) * 0.95)] if all_step_ms else None
+
+        conn.execute("""
+            INSERT INTO model_registry
+              (model, agent_type, prompt_hash, run_count, failure_count,
+               avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
+               avg_cost_usd, avg_steps, avg_duration_s, p50_latency_ms, p95_latency_ms, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(model, agent_type, prompt_hash) DO UPDATE SET
+              run_count=excluded.run_count, failure_count=excluded.failure_count,
+              avg_precision=excluded.avg_precision, avg_recall=excluded.avg_recall, avg_f1=excluded.avg_f1,
+              avg_hallucination_rate=excluded.avg_hallucination_rate, avg_cost_usd=excluded.avg_cost_usd,
+              avg_steps=excluded.avg_steps, avg_duration_s=excluded.avg_duration_s,
+              p50_latency_ms=excluded.p50_latency_ms, p95_latency_ms=excluded.p95_latency_ms,
+              updated_at=excluded.updated_at
+        """, (model, agent_type, prompt_hash, run_count, failure_count,
+              avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
+              avg_cost_usd, avg_steps, avg_duration_s, p50, p95, now()))
+
+
+def list_model_registry():
+    with connect() as conn:
+        return _rows(conn, "SELECT * FROM model_registry ORDER BY agent_type, avg_f1 DESC NULLS LAST, avg_cost_usd ASC")
 
 
 def _decode_agent_run(row):
@@ -502,6 +625,20 @@ def list_agent_runs(service_id, conn=None):
     rows = _rows(conn, "SELECT * FROM agent_runs WHERE service_id=? ORDER BY id DESC LIMIT 20", service_id)
     if own:
         conn.close()
+    return [_decode_agent_run(r) for r in rows]
+
+
+def list_all_agent_runs(kind=None):
+    """Return all agent runs with service name, optionally filtered by kind."""
+    with connect() as conn:
+        if kind:
+            rows = _rows(conn,
+                "SELECT r.*, s.name service_name FROM agent_runs r "
+                "JOIN services s ON s.id=r.service_id WHERE r.kind=? ORDER BY r.id DESC LIMIT 100", kind)
+        else:
+            rows = _rows(conn,
+                "SELECT r.*, s.name service_name FROM agent_runs r "
+                "JOIN services s ON s.id=r.service_id ORDER BY r.id DESC LIMIT 200")
     return [_decode_agent_run(r) for r in rows]
 
 

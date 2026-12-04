@@ -197,6 +197,84 @@ def get_eval_all():
     return results
 
 
+@app.get("/api/evals")
+def get_evals():
+    """Performance history for all agent run types, for the Evals page."""
+    def _run_row(r):
+        duration_s = None
+        if r.get("started_at") and r.get("finished_at"):
+            try:
+                from datetime import datetime
+                start = datetime.fromisoformat(r["started_at"])
+                end = datetime.fromisoformat(r["finished_at"])
+                duration_s = round((end - start).total_seconds(), 1)
+            except Exception:
+                pass
+        return {
+            "id": r["id"],
+            "service_id": r["service_id"],
+            "service_name": r.get("service_name", r["service_id"]),
+            "kind": r["kind"],
+            "status": r["status"],
+            "model": r.get("model") or "",
+            "started_at": r["started_at"],
+            "finished_at": r.get("finished_at"),
+            "duration_s": duration_s,
+            "prompt_tokens": r.get("prompt_tokens", 0),
+            "completion_tokens": r.get("completion_tokens", 0),
+            "cost_usd": r.get("cost_usd", 0.0),
+            "trace_url": r.get("trace_url"),
+            # Gap eval fields (null for non-gap runs or services without ground truth)
+            "eval_precision": r.get("eval_precision"),
+            "eval_recall": r.get("eval_recall"),
+            "eval_f1": r.get("eval_f1"),
+            "eval_tp": r.get("eval_tp"),
+            "eval_fp": r.get("eval_fp"),
+            "eval_fn": r.get("eval_fn"),
+            "eval_gt_count": r.get("eval_gt_count"),
+            # Result summary fields extracted per kind
+            "result_summary": _summarise_result(r),
+        }
+
+    def _summarise_result(r):
+        result = r.get("result") or {}
+        kind = r["kind"]
+        if kind == "gap":
+            outcomes = result.get("outcomes", [])
+            created = sum(1 for o in outcomes if o.get("action") == "created")
+            updated = sum(1 for o in outcomes if o.get("action") == "updated")
+            return {"findings_created": created, "findings_updated": updated, "total": len(outcomes)}
+        if kind == "fix":
+            outcomes = result.get("outcomes", [])
+            succeeded = sum(1 for o in outcomes if o.get("fixed_files") and not o.get("error"))
+            return {"attempted": len(outcomes), "succeeded": succeeded}
+        if kind == "coding":
+            return {
+                "passed": result.get("passed"),
+                "tests_passed": result.get("tests_passed"),
+                "tests_total": result.get("tests_total"),
+                "test_output_tail": (result.get("test_output") or "")[-300:],
+            }
+        if kind == "recheck":
+            outcomes = result.get("outcomes", [])
+            resolved = sum(1 for o in outcomes if o.get("action") == "resolved")
+            return {"checked": len(outcomes), "resolved": resolved}
+        return {}
+
+    all_runs = store.list_all_agent_runs()
+    rows = [_run_row(r) for r in all_runs]
+    gap = [r for r in rows if r["kind"] == "gap"]
+    fix = [r for r in rows if r["kind"] == "fix"]
+    coding = [r for r in rows if r["kind"] == "coding"]
+    recheck = [r for r in rows if r["kind"] == "recheck"]
+    return {"gap": gap, "fix": fix, "coding": coding, "recheck": recheck}
+
+
+@app.get("/api/model-registry")
+def get_model_registry():
+    return store.list_model_registry()
+
+
 @app.get("/api/dimensions")
 def get_dimensions():
     return [{"key": k, "label": v} for k, v in DIMENSIONS]
@@ -300,6 +378,67 @@ def link_story_to_service(issue_key: str, service_id: str):
 @app.get("/api/ollama")  # backward compat
 def get_ollama():
     return jobs.llm_status()
+
+
+class KeyIn(BaseModel):
+    provider: Literal["nvidia", "groq", "langsmith"]
+    key: str
+
+
+_KEY_KEYCHAIN = {
+    "nvidia":    ("agentready-nvidia",    "nvidia"),
+    "groq":      ("agentready-groq",      "groq"),
+    "langsmith": ("agentready-langsmith", "langsmith"),
+}
+
+_KEY_ENV = {
+    "nvidia":    "NVIDIA_API_KEY",
+    "groq":      "GROQ_API_KEY",
+    "langsmith": "LANGSMITH_API_KEY",
+}
+
+
+@app.post("/api/keys", status_code=204)
+def save_key(body: KeyIn):
+    """Store a provider API key — Keychain on macOS, .env fallback everywhere."""
+    import os, sys, platform
+    key = body.key.strip()
+    if not key:
+        raise HTTPException(422, "Key must not be empty.")
+    service, account = _KEY_KEYCHAIN[body.provider]
+    saved = False
+    if sys.platform == "darwin":
+        try:
+            subprocess.run(
+                ["security", "add-generic-password", "-U", "-a", account, "-s", service, "-w", key],
+                check=True, capture_output=True, timeout=10,
+            )
+            saved = True
+        except Exception:
+            pass
+    elif sys.platform == "win32":
+        try:
+            import ctypes, ctypes.wintypes
+            target = service.encode("utf-16-le") + b"\x00\x00"
+            cred = key.encode("utf-16-le")
+            CRED = ctypes.Structure  # simplified — use keyring lib if available
+            subprocess.run(
+                ["cmdkey", f"/generic:{service}", f"/user:{account}", f"/pass:{key}"],
+                check=True, capture_output=True, timeout=10,
+            )
+            saved = True
+        except Exception:
+            pass
+    if not saved:
+        # Fallback: write to .env
+        env_path = Path(__file__).resolve().parent.parent / ".env"
+        env_var = _KEY_ENV[body.provider]
+        lines = env_path.read_text().splitlines() if env_path.exists() else []
+        updated = [l for l in lines if not l.startswith(f"{env_var}=")]
+        updated.append(f"{env_var}={key}")
+        env_path.write_text("\n".join(updated) + "\n")
+    # Reload into env so the running process picks it up immediately
+    os.environ[_KEY_ENV[body.provider]] = key
 
 
 @app.put("/api/settings")

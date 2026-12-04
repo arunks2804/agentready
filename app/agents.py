@@ -183,6 +183,7 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
     workspace = sandbox.Workspace(repo_path)
 
     attempts = []
+    citation_stats = {"attempts": 0, "hallucinated": 0}
 
     def citation_problem(citation):
         """A quote found in another file the agent read is corrected. An invented one is never accepted."""
@@ -205,11 +206,15 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
             raise ValueError("Read the documentation and the source code before you report.")
         problems, valid = [], []
         for finding in report.findings:
-            found = [p for c in finding.evidence if (p := citation_problem(c))]
+            for c in finding.evidence:
+                citation_stats["attempts"] += 1
+                problem = citation_problem(c)
+                if problem:
+                    citation_stats["hallucinated"] += 1
+                    problems.append(problem)
             if finding.existing_finding_id is not None and finding.existing_finding_id not in existing_ids:
-                found.append(f"Finding {finding.existing_finding_id} does not exist.")
-            problems += found
-            if not found:
+                problems.append(f"Finding {finding.existing_finding_id} does not exist.")
+            if not [p for c in finding.evidence if citation_problem(c)]:
                 valid.append(finding)
         if problems and len(attempts) < MAX_REPORT_ATTEMPTS:
             raise ValueError("Report rejected. Copy quotes exactly from the file. " + " ".join(problems))
@@ -226,7 +231,10 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
         for attempt in range(1, MAX_REPORT_ATTEMPTS + 1):
             started = time.monotonic()
             try:
-                reply = llm.chat(settings, settings["gap_model"], messages, [], schema=Report.model_json_schema())
+                # Use the same hand-crafted schema as the main loop tool (no Pydantic
+                # constraints like minLength/anyOf that strict APIs reject).
+                reply = llm.chat(settings, settings["gap_model"], messages, [],
+                                 schema=SUBMIT_TOOL["function"]["parameters"])
             except llm.LLMError as llm_err:
                 record({"step": step + attempt, "tool": "submit_report", "ms": 0, "result": f"LLM error: {llm_err}"[:RESULT_LIMIT]})
                 break
@@ -248,8 +256,12 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
 
     tools = [*READ_TOOLS, RUN_CHECK_TOOL, RUN_TESTS_TOOL, SUBMIT_TOOL]
     handlers = _gap_handlers(repo_path, workspace, settings, service_id)
-    return run_loop(settings, settings["gap_model"], GAP_SYSTEM, prompt, tools, handlers,
-                    ("submit_report", finish), settings["gap_max_steps"], record, nudge=unread, conclude=conclude, totals=totals)
+    result = run_loop(settings, settings["gap_model"], GAP_SYSTEM, prompt, tools, handlers,
+                      ("submit_report", finish), settings["gap_max_steps"], record, nudge=unread, conclude=conclude, totals=totals)
+    if totals is not None:
+        totals["citation_attempts"] = citation_stats["attempts"]
+        totals["hallucination_count"] = citation_stats["hallucinated"]
+    return result
 
 
 class Recheck(BaseModel):

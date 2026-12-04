@@ -14,16 +14,13 @@
         <a href="#/" data-nav="readiness">Readiness</a>
         <a href="#/findings" data-nav="findings">Findings</a>
         <a href="#/coding" data-nav="coding">Coding task</a>
+        <a href="#/runs" data-nav="runs">Runs</a>
+        <a href="#/registry" data-nav="registry">Registry</a>
         <a href="#/platform" data-nav="platform">Platform</a>
         <a href="#/settings" data-nav="settings">Settings</a>
       </nav>
       <div class="top-tools">
-        <label class="service-pick">
-          <span class="sr">Service</span>
-          <select id="service-select"></select>
-        </label>
-        <button class="ghost" id="register-btn" title="Register a new service">+ Add service</button>
-        <button class="ghost" id="reset">Reset demo</button>
+        <button id="register-btn" title="Register a new service">+ Add service</button>
 
         <dialog id="register-dialog" style="border:1px solid var(--line);border-radius:8px;padding:28px 32px;min-width:380px;background:var(--surface);color:var(--ink)">
           <h2 style="margin:0 0 18px">Register service</h2>
@@ -34,8 +31,9 @@
             <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Owner team
               <input name="team" required placeholder="e.g. team-payments" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
             </label>
-            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">GitHub URL or local path
-              <input name="path" required placeholder="https://github.com/org/repo" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+            <label style="display:flex;flex-direction:column;gap:4px;font-size:14px">Backstage catalog-info.yaml URL
+              <input name="path" required placeholder="https://github.com/org/repo/blob/main/catalog-info.yaml" style="padding:7px 10px;border:1px solid var(--line);border-radius:4px;font-size:14px;background:var(--surface);color:var(--ink)">
+              <span style="font-size:12px;color:var(--muted)">Point to the catalog-info.yaml in the service's GitHub repo — not the repo root.</span>
             </label>
             <p class="error" id="register-error" role="alert" style="margin:0"></p>
             <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:4px">
@@ -47,9 +45,15 @@
       </div>
     </div>
   <div class="mode-banner" id="mode-banner" hidden>Simulation mode — no real AI runs. Script checks and file fixes are real.</div>
+  <div class="service-bar">
+    <label class="service-pick">
+      <span class="sr">Service</span>
+      <select id="service-select"></select>
+    </label>
+  </div>
   </header>
   <main id="view" tabindex="-1"></main>
   <div id="tooltip" role="status" hidden></div>
-  <script src="/static/app.js?v=9"></script>
+  <script src="/static/app.js?v=20"></script>
 </body>
 </html>

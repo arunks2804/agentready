@@ -6,7 +6,7 @@ so the model never loses early findings but the context stays manageable.
 """
 from . import llm
 
-COMPRESS_AFTER = 14   # total messages before compression kicks in
+COMPRESS_AFTER = 10   # total messages before compression kicks in
 KEEP_TAIL = 6         # always keep this many recent messages intact
 
 _SYSTEM = (
@@ -23,9 +23,17 @@ def maybe_compress(messages: list, settings: dict, model: str, totals: dict | No
         return messages
 
     # Layout: [system, first_user, ...middle..., ...tail]
+    # The tail MUST start at an assistant/system/user message — never at a "tool" message,
+    # because tool messages reference tool_call_ids from the preceding assistant message.
+    # Splitting inside a parallel tool-call batch leaves orphan tool messages that strict
+    # APIs (NVIDIA, OpenAI) reject as invalid.
+    split = len(messages) - KEEP_TAIL
+    while split > 2 and messages[split]["role"] == "tool":
+        split -= 1
+
     head = messages[:2]
-    tail = messages[-KEEP_TAIL:]
-    middle = messages[2: len(messages) - KEEP_TAIL]
+    tail = messages[split:]
+    middle = messages[2:split]
 
     if not middle:
         return messages

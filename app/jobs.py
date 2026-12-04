@@ -3,10 +3,23 @@
 Every question about a gap, from an assessment or from a failed coding task, comes
 through here. Known problems go straight to scripts. Only unknown ones reach the agent.
 """
+import hashlib
 import threading
 from pathlib import Path
 
-from . import agents, checks, fix_agent, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
+from . import agents, checks, eval as eval_mod, fix_agent, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
+from .agents import GAP_SYSTEM, CODING_SYSTEM
+from .fix_agent import FIX_SYSTEM
+
+def _prompt_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+PROMPT_HASHES = {
+    "gap":     _prompt_hash(GAP_SYSTEM),
+    "recheck": _prompt_hash(GAP_SYSTEM),
+    "fix":     _prompt_hash(FIX_SYSTEM),
+    "coding":  _prompt_hash(CODING_SYSTEM),
+}
 
 ANALYSIS_REPLY_TOKENS = 5000
 
@@ -31,15 +44,22 @@ def llm_status():
     settings = store.get_settings()
     provider = settings.get("provider", "ollama")
     status = llm.provider_status(settings)
-    result = {**status, "settings": settings, "sandbox": sandbox.available(), "running": busy(),
-              "providers": {k: v["models"] for k, v in llm.PROVIDERS.items()},
-              "provider_labels": {k: v["label"] for k, v in llm.PROVIDERS.items()},
-              "rate_limits": llm.RATE_LIMITS,
-              "model_profiles": llm.MODEL_PROFILE}
     if provider == "ollama":
         usable = [m["name"] for m in status["models"] if m.get("usable")]
-        result["settings"] = _resolved_ollama(settings, usable)
-    return result
+        resolved = _resolved_ollama(settings, usable)
+        gap_model = llm.route_model(resolved, "gap")
+        coding_model = llm.route_model(resolved, "coding")
+    else:
+        gap_model = llm.route_model(settings, "gap")
+        coding_model = llm.route_model(settings, "coding")
+        resolved = settings
+    return {**status, "settings": resolved, "sandbox": sandbox.available(), "running": busy(),
+            "providers": {k: v["models"] for k, v in llm.PROVIDERS.items()},
+            "provider_labels": {k: v["label"] for k, v in llm.PROVIDERS.items()},
+            "rate_limits": llm.RATE_LIMITS,
+            "model_profiles": llm.MODEL_PROFILE,
+            "gap_model": gap_model,
+            "coding_model": coding_model}
 
 
 def _resolved_ollama(settings, usable):
@@ -148,6 +168,7 @@ def _run(service, kind, run_id, settings, source, runners):
         store.save_trace(run_id, trace)
         tracer.step(entry)
 
+    prompt_hash = PROMPT_HASHES.get(kind, "unknown")
     try:
         status, result = runners[kind](service, run_id, settings, source, record, totals)
         model = (store.get_agent_run(run_id) or {}).get("model") or ""
@@ -157,15 +178,43 @@ def _run(service, kind, run_id, settings, source, runners):
                                prompt_tokens=totals["prompt_tokens"],
                                completion_tokens=totals["completion_tokens"],
                                cost_usd=cost,
-                               trace_url=trace_url)
+                               trace_url=trace_url,
+                               system_prompt_hash=prompt_hash)
+        try:
+            if kind == "gap" and totals.get("citation_attempts") is not None:
+                store.save_hallucination_stats(run_id,
+                                               totals.get("hallucination_count", 0),
+                                               totals.get("citation_attempts", 0))
+            if kind == "gap" and status == "completed":
+                findings = store.list_findings(service_id=service["id"])
+                er = eval_mod.eval_from_findings(service["id"], findings)
+                if er.ground_truth:
+                    store.save_eval_scores(run_id, er.precision, er.recall, er.f1,
+                                           len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
+            if model:
+                store.upsert_model_registry(model, kind, prompt_hash)
+        except Exception:
+            pass  # registry/eval scoring is best-effort; never crash a run
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
         tracer.finish("error", totals, error=str(error))
-        store.finish_agent_run(run_id, "error", error=str(error))
+        store.finish_agent_run(run_id, "error", error=str(error), system_prompt_hash=prompt_hash)
+        try:
+            model = (store.get_agent_run(run_id) or {}).get("model") or ""
+            if model:
+                store.upsert_model_registry(model, kind, prompt_hash)
+        except Exception:
+            pass
     except Exception as error:  # A crashed run must never be left looking like it is still running.
         import traceback as _tb
         msg = f"Unexpected failure: {error}\n{_tb.format_exc()}"
         tracer.finish("error", totals, error=msg)
-        store.finish_agent_run(run_id, "error", error=msg)
+        store.finish_agent_run(run_id, "error", error=msg, system_prompt_hash=prompt_hash)
+        try:
+            model = (store.get_agent_run(run_id) or {}).get("model") or ""
+            if model:
+                store.upsert_model_registry(model, kind, prompt_hash)
+        except Exception:
+            pass
 
 
 def _existing(service):

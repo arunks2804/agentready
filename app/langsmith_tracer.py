@@ -9,14 +9,17 @@ from datetime import datetime, timezone
 
 
 def _keychain_key() -> str:
+    import os
     try:
         result = subprocess.run(
             ["security", "find-generic-password", "-a", "langsmith", "-s", "agentready-langsmith", "-w"],
             capture_output=True, text=True, timeout=5,
         )
-        return result.stdout.strip() if result.returncode == 0 else ""
+        if result.returncode == 0 and result.stdout.strip():
+            return result.stdout.strip()
     except Exception:
-        return ""
+        pass
+    return os.environ.get("LANGSMITH_API_KEY", "")
 
 
 def has_key() -> bool:
