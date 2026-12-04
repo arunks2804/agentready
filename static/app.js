@@ -654,8 +654,7 @@ function metricCell(val, good, bad) {
 }
 
 async function renderEvals() {
-  const [data, svc] = await Promise.all([api("/evals"), api(`/services/${encodeURIComponent(current)}`)]);
-  const active = svc.agent_runs.find(r => r.status === "running");
+  const data = await api("/evals");
   const gap = data.gap || [], fix = data.fix || [], coding = data.coding || [], recheck = data.recheck || [];
 
   function gapTable(rows) {
@@ -771,10 +770,8 @@ async function renderEvals() {
       <h1>Run history</h1>
       <p class="sub">Every agent run across all services. Gap agent scores include ground truth metrics (precision/recall/F1) so you can compare models side by side.</p>
     </div></div>
-    ${runningBanner(active)}
     <div class="tab-bar" style="display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:0">${tabBar}</div>
     <section class="card">${body}</section>`;
-  watch(active, renderEvals);
 
   document.querySelectorAll(".tab-bar .tab").forEach(a => {
     a.addEventListener("click", e => { e.preventDefault(); location.hash = a.getAttribute("href").replace("#/evals/", "#/runs/"); route(); });
