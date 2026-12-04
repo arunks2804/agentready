@@ -17,8 +17,9 @@ SAMPLES = ROOT / "samples"
 VAR = Path(os.environ.get("AGENTREADY_VAR", ROOT / "var"))
 DB_PATH = VAR / "agentready.db"
 WORKSPACES = VAR / "workspaces"
-PRIMARY_SERVICE = "notifications-service"
+PRIMARY_SERVICE = "payments-service"
 SAMPLE_TEAMS = {
+    "payments-service": "team-payments",
     "notifications-service": "team-messaging",
     "identity-service": "team-identity",
     "ledger-service": "team-finance",
