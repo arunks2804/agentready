@@ -112,17 +112,26 @@ MODEL_PROFILE: dict[str, dict] = {
 
 
 def route_model(settings: dict, task: str) -> str:
-    """Pick the best model for a task across all configured providers.
+    """Pick the best model for a task using Thompson Sampling.
 
-    If 'allowed_models' is set it acts as an explicit allowlist (cross-provider).
-    Otherwise the pool is built from every provider that has a key configured.
-    Falls back to the single selected provider if nothing else is available.
+    Each model maintains a Beta distribution over its quality, initialised from
+    model_registry (run_count, failure_count).  On every call we draw one sample
+    per candidate and pick the highest draw.
+
+    New models start at α=1, β=1 (flat — anything is possible) so they naturally
+    get tried early and compete on measured quality once they have a track record.
+    Established models with high success rates draw high values most of the time
+    but not always, preventing permanent lock-in and allowing self-correction when
+    a model degrades.
+
+    Falls back to static MODEL_PROFILE greedy selection if the registry is empty.
     """
+    import random
+
     allowed = settings.get("allowed_models") or []
     if allowed:
         pool = allowed
     else:
-        # Build from all providers that have keys (or don't need them) and are reachable
         pool = []
         for pname, pinfo in PROVIDERS.items():
             if pname == "ollama":
@@ -136,11 +145,42 @@ def route_model(settings: dict, task: str) -> str:
             if has_key:
                 pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
     if not pool:
-        # Last-resort fallback: current provider's models
         provider = settings.get("provider", "ollama")
         pool = [m["name"] for m in PROVIDERS.get(provider, {}).get("models", [])]
     if not pool:
         return ""
+
+    # Map task → agent_type key used in model_registry
+    agent_type = task  # "gap", "fix", "coding" match kind stored in agent_runs
+
+    # Load registry stats for models in the pool
+    registry: dict[str, dict] = {}
+    try:
+        from . import store as _store
+        rows = _store.list_model_registry()
+        for row in rows:
+            if row["agent_type"] == agent_type and row["model"] in pool:
+                registry[row["model"]] = dict(row)
+    except Exception:
+        pass  # registry unavailable — fall back to greedy below
+
+    if registry or any(True for m in pool if m in registry):
+        # Thompson Sampling: draw one sample per model, pick highest
+        def _thompson_sample(model: str) -> float:
+            row = registry.get(model)
+            if row:
+                successes = max(0, (row["run_count"] or 0) - (row["failure_count"] or 0))
+                failures = row["failure_count"] or 0
+            else:
+                successes = 0
+                failures = 0
+            alpha = successes + 1  # prior: start at Beta(1,1) for unseen models
+            beta  = failures  + 1
+            return random.betavariate(alpha, beta)
+
+        return max(pool, key=_thompson_sample)
+
+    # Fallback: static greedy (no registry data yet — first ever run)
     dim = "reasoning" if task == "gap" else "coding"
     return max(pool, key=lambda m: (
         MODEL_PROFILE.get(m, {}).get(dim, 1),
