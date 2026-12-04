@@ -214,9 +214,9 @@ PROVIDERS: dict[str, dict] = {
         "base_url": "",
         "needs_key": False,
         "models": [
-            {"name": "anthropic.claude-haiku-4-5", "label": "Claude Haiku 4.5 — fast", "usable": True},
-            {"name": "anthropic.claude-3-5-haiku-20241022", "label": "Claude 3.5 Haiku — balanced", "usable": True},
-            {"name": "amazon.nova-lite-v1:0", "label": "Amazon Nova Lite — cheapest", "usable": True},
+            {"name": "anthropic.claude-haiku-4-5", "label": "Claude Haiku 4.5 — fast", "usable": False},
+            {"name": "anthropic.claude-3-5-haiku-20241022", "label": "Claude 3.5 Haiku — balanced", "usable": False},
+            {"name": "amazon.nova-lite-v1:0", "label": "Amazon Nova Lite — cheapest", "usable": False},
         ],
     },
     "ollama": {

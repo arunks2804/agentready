@@ -1,0 +1,187 @@
+run_id,kind,service,ls_status,agent_status,duration_s,prompt_tokens,completion_tokens,total_tokens,start_time,end_time,error,revision_id,langsmith_id
+1,gap,payments-service,error,error,0.7,0,0,0,2026-12-03 12:36:17,2026-12-03 12:36:18,"groq returned 404: {""error"":{""message"":""The model `llama-3.3-70b-versatile` does not exist or you do not have access to ",e25c877-dirty,e66e8fe2-1225-4406-a2e8-fbec4c923563
+1,gap,payments-service,error,error,0.7,0,0,0,2026-12-03 12:36:17,2026-12-03 12:36:18,"groq returned 404: {""error"":{""message"":""The model `llama-3.3-70b-versatile` does not exist or you do not have access to ",e25c877-dirty,e66e8fe2-1225-4406-a2e8-fbec4c923563
+2,gap,payments-service,error,error,73.7,9684,1590,11274,2026-12-03 12:38:39,2026-12-03 12:39:53,"groq returned 400: {""error"":{""message"":""failed to template request: failed to render tokenized output: failed to render ",e25c877-dirty,b7f99c7e-1ab3-4578-b070-e6fe88612c8c
+2,gap,payments-service,error,error,73.7,9684,1590,11274,2026-12-03 12:38:39,2026-12-03 12:39:53,"groq returned 400: {""error"":{""message"":""failed to template request: failed to render tokenized output: failed to render ",e25c877-dirty,b7f99c7e-1ab3-4578-b070-e6fe88612c8c
+3,gap,payments-service,error,error,74.9,9440,1634,11074,2026-12-03 12:46:35,2026-12-03 12:47:50,"groq returned 400: {""error"":{""message"":""failed to template request: failed to render tokenized output: failed to render ",e25c877-dirty,fd576307-e39a-46ff-923a-17620ceab516
+3,gap,payments-service,error,error,74.9,9440,1634,11074,2026-12-03 12:46:35,2026-12-03 12:47:50,"groq returned 400: {""error"":{""message"":""failed to template request: failed to render tokenized output: failed to render ",e25c877-dirty,fd576307-e39a-46ff-923a-17620ceab516
+4,gap,payments-service,error,error,0.8,0,0,0,2026-12-03 12:50:51,2026-12-03 12:50:51,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,05fbb266-8998-4e08-ac1b-36c263231597
+4,gap,payments-service,error,error,0.8,0,0,0,2026-12-03 12:50:51,2026-12-03 12:50:51,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,05fbb266-8998-4e08-ac1b-36c263231597
+5,gap,payments-service,pending,,,,,,2026-12-03 17:27:59,,,e25c877-dirty,dedb15a0-682c-4f9c-960c-b8b20d7224ac
+5,gap,payments-service,pending,,,,,,2026-12-03 17:27:59,,,e25c877-dirty,dedb15a0-682c-4f9c-960c-b8b20d7224ac
+6,gap,payments-service,error,error,686.3,8478,4575,13053,2026-12-03 17:32:43,2026-12-03 17:44:09,"nvidia returned 400: {""message"":""Invalid request"",""type"":""Bad Request"",""code"":400}",e25c877-dirty,26716ba4-bc1e-4d72-b839-822271c40d6e
+6,gap,payments-service,error,error,686.3,8478,4575,13053,2026-12-03 17:32:43,2026-12-03 17:44:09,"nvidia returned 400: {""message"":""Invalid request"",""type"":""Bad Request"",""code"":400}",e25c877-dirty,26716ba4-bc1e-4d72-b839-822271c40d6e
+7,gap,payments-service,error,error,386.0,6786,2931,9717,2026-12-03 17:44:58,2026-12-03 17:51:24,"nvidia returned 400: {""message"":""Invalid request"",""type"":""Bad Request"",""code"":400}",e25c877-dirty,887d65f9-8b97-4d4e-875d-befde20561d7
+7,gap,payments-service,error,error,386.0,6786,2931,9717,2026-12-03 17:44:58,2026-12-03 17:51:24,"nvidia returned 400: {""message"":""Invalid request"",""type"":""Bad Request"",""code"":400}",e25c877-dirty,887d65f9-8b97-4d4e-875d-befde20561d7
+8,gap,payments-service,success,failed,271.3,6429,1577,8006,2026-12-03 17:52:45,2026-12-03 17:57:16,,e25c877-dirty,0cd291c7-9126-4a8e-bdd9-18067e0b2c55
+8,gap,payments-service,success,failed,271.3,6429,1577,8006,2026-12-03 17:52:45,2026-12-03 17:57:16,,e25c877-dirty,0cd291c7-9126-4a8e-bdd9-18067e0b2c55
+9,gap,payments-service,success,failed,259.4,6429,1577,8006,2026-12-03 17:58:46,2026-12-03 18:03:06,,e25c877-dirty,f9cb67f6-8dab-42af-9e0e-4d4131088a26
+9,gap,payments-service,success,failed,259.4,6429,1577,8006,2026-12-03 17:58:46,2026-12-03 18:03:06,,e25c877-dirty,f9cb67f6-8dab-42af-9e0e-4d4131088a26
+10,gap,payments-service,pending,,,,,,2026-12-03 18:07:21,,,e25c877-dirty,6d6e1737-3e19-4595-86c0-2e705bb30bf7
+10,gap,payments-service,pending,,,,,,2026-12-03 18:07:21,,,e25c877-dirty,6d6e1737-3e19-4595-86c0-2e705bb30bf7
+11,gap,payments-service,success,failed,59.3,15822,6202,22024,2026-12-03 18:22:37,2026-12-03 18:23:36,,e25c877-dirty,52f2c0e1-783c-4808-a17c-b7facd905b14
+11,gap,payments-service,success,failed,59.3,15822,6202,22024,2026-12-03 18:22:37,2026-12-03 18:23:36,,e25c877-dirty,52f2c0e1-783c-4808-a17c-b7facd905b14
+12,gap,payments-service,pending,,,,,,2026-12-03 18:31:03,,,e25c877-dirty,fe4c2689-96ab-4333-9465-d27fb34bde27
+12,gap,payments-service,pending,,,,,,2026-12-03 18:31:03,,,e25c877-dirty,fe4c2689-96ab-4333-9465-d27fb34bde27
+13,gap,Notifications Service,error,error,2.9,1366,54,1420,2026-12-04 02:04:24,2026-12-04 02:04:27,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,b26d344c-f735-4b9f-87c0-72f39dd776db
+13,gap,Notifications Service,error,error,2.9,1366,54,1420,2026-12-04 02:04:24,2026-12-04 02:04:27,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,b26d344c-f735-4b9f-87c0-72f39dd776db
+14,gap,Notifications Service,pending,,,,,,2026-12-04 02:04:35,,,e25c877-dirty,cbe9f785-6e4f-499f-a5e6-2dde41d368ec
+14,gap,Notifications Service,pending,,,,,,2026-12-04 02:04:35,,,e25c877-dirty,cbe9f785-6e4f-499f-a5e6-2dde41d368ec
+15,gap,Notifications Service,error,error,0.9,0,0,0,2026-12-04 02:11:36,2026-12-04 02:11:37,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,b1f95857-9d46-4710-a9bb-b40a5d6685ff
+15,gap,Notifications Service,error,error,0.9,0,0,0,2026-12-04 02:11:36,2026-12-04 02:11:37,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool list_files did not match schema",e25c877-dirty,b1f95857-9d46-4710-a9bb-b40a5d6685ff
+16,gap,Notifications Service,error,error,73.1,9482,471,9953,2026-12-04 02:15:04,2026-12-04 02:16:17,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool retrieve did not match schema: ",e25c877-dirty,d8af0b01-e23d-4e96-a882-02a072720250
+16,gap,Notifications Service,error,error,73.1,9482,471,9953,2026-12-04 02:15:04,2026-12-04 02:16:17,"groq returned 400: {""error"":{""message"":""tool call validation failed: parameters for tool retrieve did not match schema: ",e25c877-dirty,d8af0b01-e23d-4e96-a882-02a072720250
+17,gap,Notifications Service,error,error,0.6,0,0,0,2026-12-04 02:17:29,2026-12-04 02:17:29,"groq returned 404: {""error"":{""message"":""The model `llama-3.3-70b-versatile` does not exist or you do not have access to ",e25c877-dirty,6330bbb2-f8ae-469a-9e38-982427580cda
+17,gap,Notifications Service,error,error,0.6,0,0,0,2026-12-04 02:17:29,2026-12-04 02:17:29,"groq returned 404: {""error"":{""message"":""The model `llama-3.3-70b-versatile` does not exist or you do not have access to ",e25c877-dirty,6330bbb2-f8ae-469a-9e38-982427580cda
+18,gap,Notifications Service,pending,,,,,,2026-12-04 02:19:07,,,e25c877-dirty,d1a3781b-a46a-496d-b8b2-8e582d5778f8
+18,gap,Notifications Service,pending,,,,,,2026-12-04 02:19:07,,,e25c877-dirty,d1a3781b-a46a-496d-b8b2-8e582d5778f8
+19,recheck,payments-service,success,completed,16.2,3500,826,4326,2026-12-04 02:21:46,2026-12-04 02:22:02,,e25c877-dirty,ba21f3fe-f430-4b17-a285-08813e21d5a3
+19,recheck,payments-service,success,completed,16.2,3500,826,4326,2026-12-04 02:21:46,2026-12-04 02:22:02,,e25c877-dirty,ba21f3fe-f430-4b17-a285-08813e21d5a3
+20,gap,Notifications Service,error,error,52.0,17940,4048,21988,2026-12-04 03:48:30,2026-12-04 03:49:22,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",e25c877-dirty,4a33ac42-3b12-42f7-bce4-049a47708c46
+20,gap,Notifications Service,error,error,52.0,17940,4048,21988,2026-12-04 03:48:30,2026-12-04 03:49:22,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",e25c877-dirty,4a33ac42-3b12-42f7-bce4-049a47708c46
+1,gap,Payments Service,pending,,,,,,2026-12-04 04:21:23,,,f0fa6da-dirty,126a9f0c-3c44-4b76-9642-54e0fa9f401c
+1,gap,Payments Service,pending,,,,,,2026-12-04 04:21:23,,,f0fa6da-dirty,126a9f0c-3c44-4b76-9642-54e0fa9f401c
+2,gap,Payments Service,success,completed,63.8,10310,6091,16401,2026-12-04 04:50:25,2026-12-04 04:51:28,,f0fa6da-dirty,d21ef841-b117-4be7-bb0f-dcafd37024d6
+2,gap,Payments Service,success,completed,63.8,10310,6091,16401,2026-12-04 04:50:25,2026-12-04 04:51:28,,f0fa6da-dirty,d21ef841-b117-4be7-bb0f-dcafd37024d6
+3,fix,Payments Service,success,completed,12.9,6347,759,7106,2026-12-04 05:03:18,2026-12-04 05:03:31,,f0fa6da-dirty,e6806bbd-5cfc-4aeb-bd67-22161393042c
+3,fix,Payments Service,success,completed,12.9,6347,759,7106,2026-12-04 05:03:18,2026-12-04 05:03:31,,f0fa6da-dirty,e6806bbd-5cfc-4aeb-bd67-22161393042c
+4,fix,Payments Service,success,completed,265.9,20081,2836,22917,2026-12-04 08:40:06,2026-12-04 08:44:32,,0b1eafa,f93a4f38-089d-453f-82c4-0c4c7ee82bbc
+4,fix,Payments Service,success,completed,265.9,20081,2836,22917,2026-12-04 08:40:06,2026-12-04 08:44:32,,0b1eafa,f93a4f38-089d-453f-82c4-0c4c7ee82bbc
+5,fix,Payments Service,success,completed,151.3,19485,3553,23038,2026-12-04 09:59:24,2026-12-04 10:01:56,,0b1eafa,b3aa7e0c-06b5-4e69-9f43-b075b65c0adc
+5,fix,Payments Service,success,completed,151.3,19485,3553,23038,2026-12-04 09:59:24,2026-12-04 10:01:56,,0b1eafa,b3aa7e0c-06b5-4e69-9f43-b075b65c0adc
+1,gap,Payments Service,success,completed,86.8,15155,7108,22263,2026-12-04 10:39:40,2026-12-04 10:41:07,,0b1eafa,2e8dcb92-6c5f-49a6-adc2-ba7fb106f1d5
+1,gap,Payments Service,success,completed,86.8,15155,7108,22263,2026-12-04 10:39:40,2026-12-04 10:41:07,,0b1eafa,2e8dcb92-6c5f-49a6-adc2-ba7fb106f1d5
+2,fix,Payments Service,success,completed,31.3,13785,1608,15393,2026-12-04 10:41:41,2026-12-04 10:42:12,,0b1eafa,18a899f3-bdf1-4e47-bea0-7ad5cf9eb81b
+2,fix,Payments Service,success,completed,31.3,13785,1608,15393,2026-12-04 10:41:41,2026-12-04 10:42:12,,0b1eafa,18a899f3-bdf1-4e47-bea0-7ad5cf9eb81b
+3,recheck,Payments Service,success,completed,43.4,10576,3329,13905,2026-12-04 10:42:25,2026-12-04 10:43:08,,0b1eafa,4bc7b1ec-45a8-4e4e-bf43-2fa414794578
+3,recheck,Payments Service,success,completed,43.4,10576,3329,13905,2026-12-04 10:42:25,2026-12-04 10:43:08,,0b1eafa,4bc7b1ec-45a8-4e4e-bf43-2fa414794578
+4,coding,Payments Service,error,error,224.8,18730,5338,24068,2026-12-04 10:43:25,2026-12-04 10:47:09,[Errno 2] No such file or directory: '/Users/arunsrinivas/workspace/agentready/samples/coding_tasks/payments-service/acc,0b1eafa,0c5ea60e-4c9f-43dc-8120-b294c578755e
+4,coding,Payments Service,error,error,224.8,18730,5338,24068,2026-12-04 10:43:25,2026-12-04 10:47:09,[Errno 2] No such file or directory: '/Users/arunsrinivas/workspace/agentready/samples/coding_tasks/payments-service/acc,0b1eafa,0c5ea60e-4c9f-43dc-8120-b294c578755e
+5,gap,Payments Service,pending,,,,,,2026-12-04 11:00:45,,,0b1eafa,ca974779-097b-4f18-be83-8de1b6d82474
+5,gap,Payments Service,pending,,,,,,2026-12-04 11:00:45,,,0b1eafa,ca974779-097b-4f18-be83-8de1b6d82474
+1,gap,Payments Service,pending,,,,,,2026-12-04 11:17:17,,,0b1eafa,3a9b1c55-9148-4519-8601-3264fce6b646
+1,gap,Payments Service,pending,,,,,,2026-12-04 11:17:17,,,0b1eafa,3a9b1c55-9148-4519-8601-3264fce6b646
+2,fix,Payments Service,success,completed,151.9,19115,3591,22706,2026-12-04 11:19:52,2026-12-04 11:22:24,,0b1eafa,0ba879a9-0347-445d-bc89-d260afa562b9
+2,fix,Payments Service,success,completed,151.9,19115,3591,22706,2026-12-04 11:19:52,2026-12-04 11:22:24,,0b1eafa,0ba879a9-0347-445d-bc89-d260afa562b9
+3,coding,Payments Service,pending,,,,,,2026-12-04 11:22:39,,,0b1eafa,ff39506d-f67b-4549-8d96-05ee6c66035e
+3,coding,Payments Service,pending,,,,,,2026-12-04 11:22:39,,,0b1eafa,ff39506d-f67b-4549-8d96-05ee6c66035e
+1,gap,Payments Service,error,error,98.8,15768,8907,24675,2026-12-04 11:29:57,2026-12-04 11:31:36,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",0b1eafa,38f31d83-f5c0-4a01-bf3d-40de6d58f5f1
+1,gap,Payments Service,error,error,98.8,15768,8907,24675,2026-12-04 11:29:57,2026-12-04 11:31:36,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",0b1eafa,38f31d83-f5c0-4a01-bf3d-40de6d58f5f1
+1,gap,Payments Service,success,completed,90.6,14032,8757,22789,2026-12-04 11:34:40,2026-12-04 11:36:11,,3aacaf2-dirty,0e501906-5df0-4485-8c00-e94984084638
+1,gap,Payments Service,success,completed,90.6,14032,8757,22789,2026-12-04 11:34:40,2026-12-04 11:36:11,,3aacaf2-dirty,0e501906-5df0-4485-8c00-e94984084638
+2,fix,Payments Service,success,completed,18.6,6084,763,6847,2026-12-04 11:37:05,2026-12-04 11:37:24,,3aacaf2-dirty,cd9a9933-44b5-4453-8fa9-cba30cbc75b8
+2,fix,Payments Service,success,completed,18.6,6084,763,6847,2026-12-04 11:37:05,2026-12-04 11:37:24,,3aacaf2-dirty,cd9a9933-44b5-4453-8fa9-cba30cbc75b8
+3,recheck,Payments Service,success,completed,10.8,1659,241,1900,2026-12-04 11:37:38,2026-12-04 11:37:49,,3aacaf2-dirty,15395cc5-9afc-411b-acea-f14f9f73d7cd
+3,recheck,Payments Service,success,completed,10.8,1659,241,1900,2026-12-04 11:37:38,2026-12-04 11:37:49,,3aacaf2-dirty,15395cc5-9afc-411b-acea-f14f9f73d7cd
+4,coding,Payments Service,error,error,79.4,6121,1486,7607,2026-12-04 11:38:12,2026-12-04 11:39:31,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",3aacaf2-dirty,c24c4d29-a89f-4d91-91e2-5f1e620f28a5
+4,coding,Payments Service,error,error,79.4,6121,1486,7607,2026-12-04 11:38:12,2026-12-04 11:39:31,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",3aacaf2-dirty,c24c4d29-a89f-4d91-91e2-5f1e620f28a5
+1,gap,Payments Service,error,error,106.9,15891,13192,29083,2026-12-04 11:50:27,2026-12-04 11:52:14,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",3aacaf2-dirty,17813ce0-4880-43fd-8672-21624ad51ea3
+1,gap,Payments Service,error,error,106.9,15891,13192,29083,2026-12-04 11:50:27,2026-12-04 11:52:14,"Unexpected failure: name 'p' is not defined Traceback (most recent call last):   File ""/Users/arunsrinivas/workspace/age",3aacaf2-dirty,17813ce0-4880-43fd-8672-21624ad51ea3
+1,gap,Payments Service,success,completed,83.0,17894,9002,26896,2026-12-04 11:55:17,2026-12-04 11:56:40,,8b8de7a-dirty,80ad6970-5a3e-4519-817c-8f38aa794ea7
+1,gap,Payments Service,success,completed,83.0,17894,9002,26896,2026-12-04 11:55:17,2026-12-04 11:56:40,,8b8de7a-dirty,80ad6970-5a3e-4519-817c-8f38aa794ea7
+2,fix,Payments Service,pending,,,,,,2026-12-04 11:57:34,,,8b8de7a-dirty,107629b6-dc01-4827-a315-04e84971470e
+2,fix,Payments Service,pending,,,,,,2026-12-04 11:57:34,,,8b8de7a-dirty,107629b6-dc01-4827-a315-04e84971470e
+3,recheck,Payments Service,success,completed,11.3,2659,405,3064,2026-12-04 11:58:24,2026-12-04 11:58:35,,8b8de7a-dirty,dcc22b4e-afdc-4e36-a018-87b22f597a94
+3,recheck,Payments Service,success,completed,11.3,2659,405,3064,2026-12-04 11:58:24,2026-12-04 11:58:35,,8b8de7a-dirty,dcc22b4e-afdc-4e36-a018-87b22f597a94
+4,coding,Payments Service,error,error,76.6,6191,1744,7935,2026-12-04 11:58:57,2026-12-04 12:00:13,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,1776023b-2292-46ff-b3f0-659fb5ac6da9
+4,coding,Payments Service,error,error,76.6,6191,1744,7935,2026-12-04 11:58:57,2026-12-04 12:00:13,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,1776023b-2292-46ff-b3f0-659fb5ac6da9
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:16:51,,,8b8de7a-dirty,162c9e50-6b2a-4dfc-ade6-66dfa374d6d8
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:16:51,,,8b8de7a-dirty,162c9e50-6b2a-4dfc-ade6-66dfa374d6d8
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:23:16,,,8b8de7a-dirty,25bcf405-cdc0-4d6b-a981-7a330256200a
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:23:16,,,8b8de7a-dirty,25bcf405-cdc0-4d6b-a981-7a330256200a
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:25:50,,,8b8de7a-dirty,e01baba6-f835-41a8-a33c-2b6d50365793
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:25:50,,,8b8de7a-dirty,e01baba6-f835-41a8-a33c-2b6d50365793
+2,fix,Payments Service,success,completed,297.1,33110,6629,39739,2026-12-04 12:28:30,2026-12-04 12:33:27,,8b8de7a-dirty,0a8c6145-1bc2-4d0a-9784-c3598eedbdb0
+2,fix,Payments Service,success,completed,297.1,33110,6629,39739,2026-12-04 12:28:30,2026-12-04 12:33:27,,8b8de7a-dirty,0a8c6145-1bc2-4d0a-9784-c3598eedbdb0
+1,gap,Payments Service,success,completed,98.6,13922,8679,22601,2026-12-04 12:34:17,2026-12-04 12:35:56,,8b8de7a-dirty,d16b89ef-c5e5-471e-8f43-6c7991b36f75
+1,gap,Payments Service,success,completed,98.6,13922,8679,22601,2026-12-04 12:34:17,2026-12-04 12:35:56,,8b8de7a-dirty,d16b89ef-c5e5-471e-8f43-6c7991b36f75
+2,fix,Payments Service,success,completed,18.7,7024,1121,8145,2026-12-04 12:36:51,2026-12-04 12:37:10,,8b8de7a-dirty,f0d4b51d-6b3a-4739-95f2-8bf946f96516
+2,fix,Payments Service,success,completed,18.7,7024,1121,8145,2026-12-04 12:36:51,2026-12-04 12:37:10,,8b8de7a-dirty,f0d4b51d-6b3a-4739-95f2-8bf946f96516
+3,recheck,Payments Service,pending,,,,,,2026-12-04 12:37:24,,,8b8de7a-dirty,b3b31220-46b5-4f06-ba2e-e0731913ead4
+3,recheck,Payments Service,pending,,,,,,2026-12-04 12:37:24,,,8b8de7a-dirty,b3b31220-46b5-4f06-ba2e-e0731913ead4
+4,coding,Payments Service,error,error,76.6,6126,1529,7655,2026-12-04 12:37:54,2026-12-04 12:39:10,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,f9289393-cca4-4f36-9ff5-d128d8b047a1
+4,coding,Payments Service,error,error,76.6,6126,1529,7655,2026-12-04 12:37:54,2026-12-04 12:39:10,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,f9289393-cca4-4f36-9ff5-d128d8b047a1
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:51:00,,,8b8de7a-dirty,d4013741-d6d2-418a-a308-23a05afae412
+1,gap,Payments Service,pending,,,,,,2026-12-04 12:51:00,,,8b8de7a-dirty,d4013741-d6d2-418a-a308-23a05afae412
+2,fix,Payments Service,pending,,,,,,2026-12-04 12:53:08,,,8b8de7a-dirty,32eb1619-0090-4837-9540-cb6a5cb21659
+2,fix,Payments Service,pending,,,,,,2026-12-04 12:53:08,,,8b8de7a-dirty,32eb1619-0090-4837-9540-cb6a5cb21659
+1,gap,Payments Service,success,completed,93.6,18641,6072,24713,2026-12-04 15:46:55,2026-12-04 15:48:29,,8b8de7a-dirty,fc95444f-d009-40dc-8823-e90b1270770a
+1,gap,Payments Service,success,completed,93.6,18641,6072,24713,2026-12-04 15:46:55,2026-12-04 15:48:29,,8b8de7a-dirty,fc95444f-d009-40dc-8823-e90b1270770a
+2,fix,Payments Service,success,completed,22.2,6949,1060,8009,2026-12-04 15:49:25,2026-12-04 15:49:47,,8b8de7a-dirty,e1d01ed5-591c-47ae-be78-7b38ee68ddcb
+2,fix,Payments Service,success,completed,22.2,6949,1060,8009,2026-12-04 15:49:25,2026-12-04 15:49:47,,8b8de7a-dirty,e1d01ed5-591c-47ae-be78-7b38ee68ddcb
+3,recheck,Payments Service,success,completed,7.6,951,194,1145,2026-12-04 15:50:05,2026-12-04 15:50:13,,8b8de7a-dirty,cbc9d14e-db82-4fcd-8fda-219b729ec5b8
+3,recheck,Payments Service,success,completed,7.6,951,194,1145,2026-12-04 15:50:05,2026-12-04 15:50:13,,8b8de7a-dirty,cbc9d14e-db82-4fcd-8fda-219b729ec5b8
+4,coding,Payments Service,error,error,77.7,6138,1587,7725,2026-12-04 15:50:41,2026-12-04 15:51:58,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,6382fbc3-3737-432d-b2fc-f7e88a008541
+4,coding,Payments Service,error,error,77.7,6138,1587,7725,2026-12-04 15:50:41,2026-12-04 15:51:58,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,6382fbc3-3737-432d-b2fc-f7e88a008541
+1,gap,Payments Service,pending,,,,,,2026-12-04 16:21:31,,,8b8de7a-dirty,89b4afb0-26ab-428b-be7c-ab8d4f8c205d
+1,gap,Payments Service,pending,,,,,,2026-12-04 16:21:31,,,8b8de7a-dirty,89b4afb0-26ab-428b-be7c-ab8d4f8c205d
+2,fix,Payments Service,success,completed,18.1,6790,1026,7816,2026-12-04 16:24:18,2026-12-04 16:24:37,,8b8de7a-dirty,589a7639-8b5c-46d6-8926-ec0b83657cd1
+2,fix,Payments Service,success,completed,18.1,6790,1026,7816,2026-12-04 16:24:18,2026-12-04 16:24:37,,8b8de7a-dirty,589a7639-8b5c-46d6-8926-ec0b83657cd1
+3,recheck,Payments Service,error,error,3.3,0,0,0,2026-12-04 16:24:55,2026-12-04 16:24:58,"groq returned 400: {""error"":{""message"":""Parsing failed. The model generated output that could not be parsed. Please adju",8b8de7a-dirty,2158d1ca-d22b-44b2-95d1-14adae3db651
+3,recheck,Payments Service,error,error,3.3,0,0,0,2026-12-04 16:24:55,2026-12-04 16:24:58,"groq returned 400: {""error"":{""message"":""Parsing failed. The model generated output that could not be parsed. Please adju",8b8de7a-dirty,2158d1ca-d22b-44b2-95d1-14adae3db651
+4,coding,Payments Service,success,passed,233.8,26802,6933,33735,2026-12-04 16:25:24,2026-12-04 16:29:18,,8b8de7a-dirty,863bd9a4-c3dc-4c61-81b2-6c756a0210d4
+4,coding,Payments Service,success,passed,233.8,26802,6933,33735,2026-12-04 16:25:24,2026-12-04 16:29:18,,8b8de7a-dirty,863bd9a4-c3dc-4c61-81b2-6c756a0210d4
+1,gap,Payments Service,error,error,308.6,2693,197,2890,2026-12-04 17:15:26,2026-12-04 17:20:35,Could not reach nvidia: The read operation timed out,8b8de7a-dirty,76edb03b-d0fa-44a8-bf81-da8ac5a5c390
+1,gap,Payments Service,error,error,308.6,2693,197,2890,2026-12-04 17:15:26,2026-12-04 17:20:35,Could not reach nvidia: The read operation timed out,8b8de7a-dirty,76edb03b-d0fa-44a8-bf81-da8ac5a5c390
+1,gap,Payments Service,success,completed,133.6,22261,9962,32223,2026-12-04 17:22:03,2026-12-04 17:24:16,,8b8de7a-dirty,3eefe8c1-24dd-4354-a106-f93550b9e266
+1,gap,Payments Service,success,completed,133.6,22261,9962,32223,2026-12-04 17:22:03,2026-12-04 17:24:16,,8b8de7a-dirty,3eefe8c1-24dd-4354-a106-f93550b9e266
+1,gap,Payments Service,pending,,,,,,2026-12-04 17:28:37,,,8b8de7a-dirty,99fb1428-614e-477c-9e12-bf14b1893087
+1,gap,Payments Service,pending,,,,,,2026-12-04 17:28:37,,,8b8de7a-dirty,99fb1428-614e-477c-9e12-bf14b1893087
+2,fix,Payments Service,success,completed,12.9,6462,881,7343,2026-12-04 17:31:57,2026-12-04 17:32:10,,8b8de7a-dirty,44ba7bba-7d49-49f4-bbb1-561f51e62851
+2,fix,Payments Service,success,completed,12.9,6462,881,7343,2026-12-04 17:31:57,2026-12-04 17:32:10,,8b8de7a-dirty,44ba7bba-7d49-49f4-bbb1-561f51e62851
+3,recheck,Payments Service,success,completed,6.9,1626,185,1811,2026-12-04 17:32:27,2026-12-04 17:32:34,,8b8de7a-dirty,da936e16-8a83-4e2e-9d57-f27d4bef90eb
+3,recheck,Payments Service,success,completed,6.9,1626,185,1811,2026-12-04 17:32:27,2026-12-04 17:32:34,,8b8de7a-dirty,da936e16-8a83-4e2e-9d57-f27d4bef90eb
+4,coding,Payments Service,error,error,14.9,5866,1574,7440,2026-12-04 17:32:57,2026-12-04 17:33:12,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,5e36785c-dea4-4e87-afb8-a83491a20230
+4,coding,Payments Service,error,error,14.9,5866,1574,7440,2026-12-04 17:32:57,2026-12-04 17:33:12,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",8b8de7a-dirty,5e36785c-dea4-4e87-afb8-a83491a20230
+1,gap,Payments Service,success,completed,83.7,14110,7010,21120,2026-12-04 17:44:11,2026-12-04 17:45:35,,0491d83-dirty,50b7ac98-ceb0-4910-a156-aff870d09cdb
+1,gap,Payments Service,success,completed,83.7,14110,7010,21120,2026-12-04 17:44:11,2026-12-04 17:45:35,,0491d83-dirty,50b7ac98-ceb0-4910-a156-aff870d09cdb
+2,fix,Payments Service,success,completed,314.7,32321,7022,39343,2026-12-04 17:46:31,2026-12-04 17:51:45,,0491d83-dirty,8fea57e2-e599-4e7e-845c-500c94f2621a
+2,fix,Payments Service,success,completed,314.7,32321,7022,39343,2026-12-04 17:46:31,2026-12-04 17:51:45,,0491d83-dirty,8fea57e2-e599-4e7e-845c-500c94f2621a
+3,recheck,Payments Service,success,completed,24.3,8396,992,9388,2026-12-04 17:51:48,2026-12-04 17:52:13,,0491d83-dirty,2a1a9e4c-0e3e-4943-b592-9ba99564f7d8
+3,recheck,Payments Service,success,completed,24.3,8396,992,9388,2026-12-04 17:51:48,2026-12-04 17:52:13,,0491d83-dirty,2a1a9e4c-0e3e-4943-b592-9ba99564f7d8
+4,coding,Payments Service,error,error,79.2,6134,1645,7779,2026-12-04 17:52:34,2026-12-04 17:53:53,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",0491d83-dirty,b7632b20-7e8c-4b8b-970c-8fc733a0d21e
+4,coding,Payments Service,error,error,79.2,6134,1645,7779,2026-12-04 17:52:34,2026-12-04 17:53:53,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",0491d83-dirty,b7632b20-7e8c-4b8b-970c-8fc733a0d21e
+1,gap,Payments Service,pending,,,,,,2026-12-04 18:04:10,,,0491d83-dirty,b11b2a41-6787-47d7-9b65-e0a8a316c71f
+1,gap,Payments Service,pending,,,,,,2026-12-04 18:04:10,,,0491d83-dirty,b11b2a41-6787-47d7-9b65-e0a8a316c71f
+2,fix,Payments Service,success,completed,39.9,13402,1464,14866,2026-12-04 18:07:14,2026-12-04 18:07:54,,0491d83-dirty,36ee18a3-dbf2-4aa6-823f-f989a11d6b21
+2,fix,Payments Service,success,completed,39.9,13402,1464,14866,2026-12-04 18:07:14,2026-12-04 18:07:54,,0491d83-dirty,36ee18a3-dbf2-4aa6-823f-f989a11d6b21
+3,recheck,Payments Service,success,completed,23.2,3998,787,4785,2026-12-04 18:08:13,2026-12-04 18:08:36,,0491d83-dirty,923e7192-bfd4-45dd-a14c-4774966710b8
+3,recheck,Payments Service,success,completed,23.2,3998,787,4785,2026-12-04 18:08:13,2026-12-04 18:08:36,,0491d83-dirty,923e7192-bfd4-45dd-a14c-4774966710b8
+4,coding,Payments Service,pending,,,,,,2026-12-04 18:09:00,,,0491d83-dirty,0da06787-abc1-4a3b-9c91-c045d6f15f57
+4,coding,Payments Service,pending,,,,,,2026-12-04 18:09:00,,,0491d83-dirty,0da06787-abc1-4a3b-9c91-c045d6f15f57
+1,gap,Payments Service,success,completed,185.9,20333,12749,33082,2026-12-04 18:17:19,2026-12-04 18:20:25,,db427cb-dirty,b31468d4-192a-4771-8e1c-ff8844d801df
+1,gap,Payments Service,success,completed,185.9,20333,12749,33082,2026-12-04 18:17:19,2026-12-04 18:20:25,,db427cb-dirty,b31468d4-192a-4771-8e1c-ff8844d801df
+2,fix,Payments Service,success,completed,18.0,7623,903,8526,2026-12-04 18:21:21,2026-12-04 18:21:39,,db427cb-dirty,973531c3-e440-48b4-a715-bfeeec7f8f4f
+2,fix,Payments Service,success,completed,18.0,7623,903,8526,2026-12-04 18:21:21,2026-12-04 18:21:39,,db427cb-dirty,973531c3-e440-48b4-a715-bfeeec7f8f4f
+3,recheck,Payments Service,success,completed,15.4,2107,893,3000,2026-12-04 18:21:58,2026-12-04 18:22:13,,db427cb-dirty,c3884d70-4f7d-4aad-9494-2807e15f0a15
+3,recheck,Payments Service,success,completed,15.4,2107,893,3000,2026-12-04 18:21:58,2026-12-04 18:22:13,,db427cb-dirty,c3884d70-4f7d-4aad-9494-2807e15f0a15
+4,coding,Payments Service,error,error,15.9,6253,1733,7986,2026-12-04 18:22:35,2026-12-04 18:22:51,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",db427cb-dirty,16bae82b-1770-4ee6-a798-9f054c69e0ae
+4,coding,Payments Service,error,error,15.9,6253,1733,7986,2026-12-04 18:22:35,2026-12-04 18:22:51,"groq returned 400: {""error"":{""message"":""Failed to parse tool call arguments as JSON"",""type"":""invalid_request_error"",""cod",db427cb-dirty,16bae82b-1770-4ee6-a798-9f054c69e0ae
+1,gap,Payments Service,error,error,358.6,10222,3744,13966,2026-12-04 18:28:10,2026-12-04 18:34:09,Could not reach nvidia: The read operation timed out,db427cb-dirty,9705977f-58bd-4ebb-a16d-c36811540298
+1,gap,Payments Service,error,error,358.6,10222,3744,13966,2026-12-04 18:28:10,2026-12-04 18:34:09,Could not reach nvidia: The read operation timed out,db427cb-dirty,9705977f-58bd-4ebb-a16d-c36811540298
+2,coding,Payments Service,success,passed,107.0,26360,7105,33465,2026-12-04 18:36:44,2026-12-04 18:38:31,,db427cb-dirty,6553baba-fbfb-4ada-9beb-47617df8a091
+2,coding,Payments Service,success,passed,107.0,26360,7105,33465,2026-12-04 18:36:44,2026-12-04 18:38:31,,db427cb-dirty,6553baba-fbfb-4ada-9beb-47617df8a091
+1,gap,Payments Service,pending,,,,,,2026-12-04 18:49:06,,,db427cb-dirty,3faca186-5aeb-4c1e-b51a-e0111022b34a
+1,gap,Payments Service,pending,,,,,,2026-12-04 18:49:06,,,db427cb-dirty,3faca186-5aeb-4c1e-b51a-e0111022b34a
+2,fix,Payments Service,success,completed,15.3,6150,843,6993,2026-12-04 18:51:18,2026-12-04 18:51:33,,db427cb-dirty,3a4fdaeb-2955-43e4-a5a2-fcefb427e51e
+2,fix,Payments Service,success,completed,15.3,6150,843,6993,2026-12-04 18:51:18,2026-12-04 18:51:33,,db427cb-dirty,3a4fdaeb-2955-43e4-a5a2-fcefb427e51e
+3,recheck,Payments Service,success,completed,13.0,2098,993,3091,2026-12-04 18:51:50,2026-12-04 18:52:03,,db427cb-dirty,66042523-440a-43aa-bb47-3cffe8021595
+3,recheck,Payments Service,success,completed,13.0,2098,993,3091,2026-12-04 18:51:50,2026-12-04 18:52:03,,db427cb-dirty,66042523-440a-43aa-bb47-3cffe8021595
+4,coding,Payments Service,success,passed,86.5,28003,8244,36247,2026-12-04 18:52:26,2026-12-04 18:53:52,,db427cb-dirty,4afe2b9e-27b2-4f23-b6d7-ef828652200c
+4,coding,Payments Service,success,passed,86.5,28003,8244,36247,2026-12-04 18:52:26,2026-12-04 18:53:52,,db427cb-dirty,4afe2b9e-27b2-4f23-b6d7-ef828652200c
+5,coding,Payments Service,pending,,,,,,2026-12-04 19:28:44,,,77e8f1c,47f94f53-f860-4262-9215-0cbe8e456038
+5,coding,Payments Service,pending,,,,,,2026-12-04 19:28:44,,,77e8f1c,47f94f53-f860-4262-9215-0cbe8e456038
+6,coding,Payments Service,success,passed,118.2,32979,10228,43207,2026-12-04 19:41:21,2026-12-04 19:43:19,,77e8f1c,4bc492a0-624c-462c-a76a-948f7e4ec4ad
+6,coding,Payments Service,success,passed,118.2,32979,10228,43207,2026-12-04 19:41:21,2026-12-04 19:43:19,,77e8f1c,4bc492a0-624c-462c-a76a-948f7e4ec4ad
+7,gap,Payments Service,success,completed,184.4,26860,18657,45517,2026-12-04 20:02:14,2026-12-04 20:05:18,,77e8f1c,50d2a2e2-935b-4bc2-abdc-d9fd9c83b6d4
+7,gap,Payments Service,success,completed,184.4,26860,18657,45517,2026-12-04 20:02:14,2026-12-04 20:05:18,,77e8f1c,50d2a2e2-935b-4bc2-abdc-d9fd9c83b6d4
+8,fix,Payments Service,success,completed,22.2,8095,1529,9624,2026-12-04 20:06:14,2026-12-04 20:06:37,,77e8f1c,dd58962f-0158-4812-b86e-a1d9371b1192
+8,fix,Payments Service,success,completed,22.2,8095,1529,9624,2026-12-04 20:06:14,2026-12-04 20:06:37,,77e8f1c,dd58962f-0158-4812-b86e-a1d9371b1192
+9,recheck,Payments Service,success,completed,36.2,8428,2756,11184,2026-12-04 20:06:55,2026-12-04 20:07:31,,77e8f1c,ace4bdf1-4ed7-473f-a795-2d0272f14491
+9,recheck,Payments Service,success,completed,36.2,8428,2756,11184,2026-12-04 20:06:55,2026-12-04 20:07:31,,77e8f1c,ace4bdf1-4ed7-473f-a795-2d0272f14491
+10,coding,Payments Service,success,passed,80.6,24749,8149,32898,2026-12-04 20:07:53,2026-12-04 20:09:13,,77e8f1c,e9fb7d5d-70db-4628-b3dc-a75fdc3d5626
+10,coding,Payments Service,success,passed,80.6,24749,8149,32898,2026-12-04 20:07:53,2026-12-04 20:09:13,,77e8f1c,e9fb7d5d-70db-4628-b3dc-a75fdc3d5626
+11,gap,Payments Service,pending,,,,,,2026-12-04 20:26:28,,,77e8f1c,8da271ef-f142-4efd-9bf3-9ae142bb8069
+11,gap,Payments Service,pending,,,,,,2026-12-04 20:26:28,,,77e8f1c,8da271ef-f142-4efd-9bf3-9ae142bb8069
+12,coding,Payments Service,pending,,,,,,2026-12-04 20:29:36,,,77e8f1c,23f56d78-7259-4db2-86d6-61e26ecd3d8c
+12,coding,Payments Service,pending,,,,,,2026-12-04 20:29:36,,,77e8f1c,23f56d78-7259-4db2-86d6-61e26ecd3d8c
