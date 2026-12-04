@@ -111,7 +111,7 @@ class ProposedFinding(BaseModel):
     certainty: Literal["confirmed", "hypothesis"]
     explanation: str = Field(min_length=10, max_length=900)
     recommendation: str = Field(min_length=5, max_length=600)
-    evidence: list[Citation] = Field(min_length=1, max_length=6)
+    evidence: list[Citation] = Field(min_length=1, max_length=10)
     existing_finding_id: int | None = None
 
 

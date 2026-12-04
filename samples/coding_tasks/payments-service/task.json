@@ -1,0 +1,3 @@
+{"id": "PAY-101", "title": "Add GET /payments endpoint with status filter",
+ "description": "Add a new endpoint GET /payments that returns all payments. It must support an optional query parameter `status` (pending, completed, failed) to filter results. If no status is given, return all payments. The endpoint must return a list. Add a test that creates two payments and verifies the list endpoint returns both.",
+ "acceptance_criteria": ["GET /payments returns a list of all payments", "GET /payments?status=pending returns only pending payments", "An unknown status value returns a 422", "A test is added that creates two payments and asserts both appear in the list", "All existing tests pass"]}

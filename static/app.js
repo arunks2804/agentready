@@ -121,15 +121,6 @@ function runningBanner(run) {
   if (!run || run.status !== "running") return "";
   const modelLine = run.model === "Simulated" ? "Simulated run." : `${esc(run.model)}`;
   const stepCount = run.trace.length;
-  const steps = run.trace.map((s) => {
-    const arg = s.args ? (s.args.path || s.args.text || s.args.topic || s.args.command || s.args.summary || "") : (s.note || "");
-    const preview = String(arg).replace(/\n/g, " ").slice(0, 60);
-    return `<div class="trace-live-row">
-      <span class="trace-live-num">${s.step ?? "·"}</span>
-      <code class="trace-live-tool">${esc(s.tool ?? "·")}</code>
-      ${preview ? `<span class="trace-live-arg">${esc(preview)}</span>` : ""}
-    </div>`;
-  }).join("");
   return `<div class="card trace-live-card" role="status" id="trace-live-card">
     <div class="trace-live-head">
       <i class="spinner"></i>
@@ -137,9 +128,8 @@ function runningBanner(run) {
         <strong>${esc(run.title)}</strong>
         <span class="muted" style="margin-left:8px;font-size:0.85em">${modelLine}</span>
       </div>
-      <span class="muted" style="margin-left:auto;font-size:0.82em;white-space:nowrap">${stepCount} step${stepCount !== 1 ? "s" : ""}</span>
+      <span class="muted" style="margin-left:auto;font-size:0.82em;white-space:nowrap">${stepCount > 0 ? `${stepCount} step${stepCount !== 1 ? "s" : ""}` : "Loading the model…"}</span>
     </div>
-    ${steps ? `<div class="trace-live-steps" id="trace-live-steps">${steps}</div>` : `<div class="muted" style="font-size:0.85em;padding:8px 0">Loading the model…</div>`}
   </div>`;
 }
 
@@ -419,7 +409,7 @@ async function renderCoding() {
       <p class="muted">Routed to ${diagnosis.result.route === "script" ? "a known-pattern script" : `the Gap Analysis Agent (${esc(diagnosis.model)})`}.</p>
       ${(diagnosis.result.outcomes ?? []).map((o) => `<div class="check-row"><span></span><div>${o.action === "updated" ? "Added evidence to" : "Opened"} a finding: <a href="#/findings">${esc(o.title)}</a></div></div>`).join("") || `<p>No repository cause found. This looks like the model's own mistake.</p>`}
     </section>` : ""}
-    ${run?.trace.length ? `<section class="card"><h2>Execution trace</h2>${traceList(run.trace)}</section>` : ""}`;
+    ${run?.trace.length ? `<section class="card"><details><summary style="cursor:pointer;font-weight:600">Execution trace (${run.trace.length} steps)</summary>${traceList(run.trace)}</details></section>` : ""}`;
   const launch = (id, kind, source) => document.getElementById(id)?.addEventListener("click", async () => {
     try { await startAgent(kind, source); renderCoding(); } catch (error) { showError(error); }
   });

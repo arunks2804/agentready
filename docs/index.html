@@ -236,6 +236,34 @@
       min-height: 16px; padding-bottom: 4px;
     }
 
+    /* VIDEO SECTION */
+    .video-section {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 44px 20px 0;
+    }
+    .video-section h2 {
+      font-size: 22px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .video-section .vdesc {
+      font-size: 14px;
+      color: var(--soft);
+      margin-bottom: 20px;
+    }
+    .video-wrap {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+      background: #000;
+      box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    }
+    .video-wrap video {
+      width: 100%;
+      display: block;
+    }
+
     /* FOOTER */
     footer {
       text-align: center; padding: 28px 20px 44px;
@@ -273,6 +301,17 @@
     <a class="btn btn-ghost" href="https://github.com/arunks2804/agentready" target="_blank">View on GitHub</a>
   </div>
 </section>
+
+<div class="video-section">
+  <h2>Full demo — 6:30 min</h2>
+  <p class="vdesc">Backstage → Assess → Gap Agent → Findings → Fix Agent → Reassess → Coding Agent → Runs → Platform heatmap</p>
+  <div class="video-wrap">
+    <video controls preload="metadata" poster="">
+      <source src="demo/agentready-demo.mp4" type="video/mp4" />
+      Your browser does not support the video element.
+    </video>
+  </div>
+</div>
 
 <div class="demo-wrap">
   <div class="stage-nav" id="stage-nav"></div>
