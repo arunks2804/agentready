@@ -121,6 +121,11 @@ function runningBanner(run) {
   if (!run || run.status !== "running") return "";
   const modelLine = run.model === "Simulated" ? "Simulated run." : `${esc(run.model)}`;
   const stepCount = run.trace.length;
+  const steps = run.trace.length
+    ? `<ol class="trace" id="trace-live-steps" style="max-height:200px;overflow-y:auto;margin-top:10px;margin-bottom:0">${run.trace.map(e =>
+        `<li><span class="muted">Step ${e.step}</span> ${e.tool ? `<code>${esc(e.tool)}</code>` : ""} ${e.args?.path ? `<span class="muted">${esc(e.args.path)}</span>` : ""}${e.args?.query ? `<span class="muted">${esc(e.args.query)}</span>` : ""}${e.args?.command ? `<span class="muted">${esc(e.args.command)}</span>` : ""}</li>`
+      ).join("")}</ol>`
+    : `<p class="muted" style="font-size:0.85em;margin-top:8px;margin-bottom:0">Loading the model…</p>`;
   return `<div class="card trace-live-card" role="status" id="trace-live-card">
     <div class="trace-live-head">
       <i class="spinner"></i>
@@ -128,8 +133,9 @@ function runningBanner(run) {
         <strong>${esc(run.title)}</strong>
         <span class="muted" style="margin-left:8px;font-size:0.85em">${modelLine}</span>
       </div>
-      <span class="muted" style="margin-left:auto;font-size:0.82em;white-space:nowrap">${stepCount > 0 ? `${stepCount} step${stepCount !== 1 ? "s" : ""}` : "Loading the model…"}</span>
+      <span class="muted" style="margin-left:auto;font-size:0.82em;white-space:nowrap">${stepCount > 0 ? `${stepCount} step${stepCount !== 1 ? "s" : ""}` : ""}</span>
     </div>
+    ${steps}
   </div>`;
 }
 
@@ -409,7 +415,7 @@ async function renderCoding() {
       <p class="muted">Routed to ${diagnosis.result.route === "script" ? "a known-pattern script" : `the Gap Analysis Agent (${esc(diagnosis.model)})`}.</p>
       ${(diagnosis.result.outcomes ?? []).map((o) => `<div class="check-row"><span></span><div>${o.action === "updated" ? "Added evidence to" : "Opened"} a finding: <a href="#/findings">${esc(o.title)}</a></div></div>`).join("") || `<p>No repository cause found. This looks like the model's own mistake.</p>`}
     </section>` : ""}
-    ${run?.trace.length ? `<section class="card"><details><summary style="cursor:pointer;font-weight:600">Execution trace (${run.trace.length} steps)</summary>${traceList(run.trace)}</details></section>` : ""}`;
+    <p class="muted" style="margin-top:8px;font-size:0.85em">Full trace available on the <a href="#/runs/coding">Runs page</a> — click any row to expand.</p>`;
   const launch = (id, kind, source) => document.getElementById(id)?.addEventListener("click", async () => {
     try { await startAgent(kind, source); renderCoding(); } catch (error) { showError(error); }
   });
@@ -648,7 +654,8 @@ function metricCell(val, good, bad) {
 }
 
 async function renderEvals() {
-  const data = await api("/evals");
+  const [data, svc] = await Promise.all([api("/evals"), api(`/services/${encodeURIComponent(current)}`)]);
+  const active = svc.agent_runs.find(r => r.status === "running");
   const gap = data.gap || [], fix = data.fix || [], coding = data.coding || [], recheck = data.recheck || [];
 
   function gapTable(rows) {
@@ -667,7 +674,7 @@ async function renderEvals() {
       <tbody>${rows.map(r => {
         const hasGT = r.eval_gt_count != null;
         const s = r.result_summary || {};
-        return `<tr>
+        return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
           <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
@@ -681,7 +688,7 @@ async function renderEvals() {
           <td class="num" style="font-weight:600">${hasGT ? fmtF1(r.eval_f1) : "—"}</td>
           <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip bad">${esc(r.status)}</span>`}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
-          <td>${r.trace_url ? `<a href="${esc(r.trace_url)}" target="_blank" rel="noopener">View ↗</a>` : "—"}</td>
+          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
         </tr>`;
       }).join("")}</tbody></table></div>
       <p class="muted" style="margin-top:8px">Ground truth covers: identity-service, payments-service, ledger-service, fraud-service (5 planted gaps). Green ≥80 %, amber ≥50 %, red &lt;50 %.</p>`;
@@ -697,7 +704,7 @@ async function renderEvals() {
       <tbody>${rows.map(r => {
         const s = r.result_summary || {};
         const rate = s.attempted ? s.succeeded / s.attempted : null;
-        return `<tr>
+        return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
           <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
@@ -707,7 +714,7 @@ async function renderEvals() {
           <td>${fmtDur(r.duration_s)}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
           <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip bad">${esc(r.status)}</span>`}</td>
-          <td>${r.trace_url ? `<a href="${esc(r.trace_url)}" target="_blank" rel="noopener">View ↗</a>` : "—"}</td>
+          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
         </tr>`;
       }).join("")}</tbody></table></div>`;
   }
@@ -723,7 +730,7 @@ async function renderEvals() {
         const badge = s.passed === true ? '<span class="chip ok">passed</span>'
                     : s.passed === false ? '<span class="chip bad">failed</span>'
                     : `<span class="chip">${esc(r.status)}</span>`;
-        return `<tr>
+        return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
           <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
@@ -731,7 +738,7 @@ async function renderEvals() {
           <td>${fmtDur(r.duration_s)}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
           <td>${r.status === "passed" ? '<span class="chip ok">passed</span>' : r.status === "failed" ? '<span class="chip bad">failed</span>' : `<span class="chip">${esc(r.status)}</span>`}</td>
-          <td>${r.trace_url ? `<a href="${esc(r.trace_url)}" target="_blank" rel="noopener">View ↗</a>` : "—"}</td>
+          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
         </tr>`;
       }).join("")}</tbody></table></div>`;
   }
@@ -748,17 +755,44 @@ async function renderEvals() {
   if (activeTab === "gap") body = gapTable(gap);
   else if (activeTab === "fix") body = fixTable(fix);
   else if (activeTab === "coding") body = codingTable(coding);
-  else if (activeTab === "recheck") body = `<p class="muted">${recheck.length} recheck runs. No special metrics — recheck outcomes are shown in Findings.</p>`;
+  else if (activeTab === "recheck") {
+    if (!recheck.length) body = `<p class="muted">No recheck runs yet.</p>`;
+    else body = `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Service</th><th>Model</th><th>Duration</th><th>Cost</th><th>Status</th><th>Trace</th></tr></thead>
+      <tbody>${recheck.map(r => `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
+        <td>${fmtDate(r.started_at)}</td><td>${esc(r.service_name)}</td><td>${modelChip(r.model)}</td>
+        <td>${fmtDur(r.duration_s)}</td><td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
+        <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip">${esc(r.status)}</span>`}</td>
+        <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
+      </tr>`).join("")}</tbody></table></div>
+      <p class="muted" style="margin-top:8px">Recheck outcomes are shown in Findings. Click a row to expand the trace.</p>`;
+  }
 
   view.innerHTML = `<div class="page-head"><div>
       <h1>Run history</h1>
       <p class="sub">Every agent run across all services. Gap agent scores include ground truth metrics (precision/recall/F1) so you can compare models side by side.</p>
     </div></div>
+    ${runningBanner(active)}
     <div class="tab-bar" style="display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:0">${tabBar}</div>
     <section class="card">${body}</section>`;
+  watch(active, renderEvals);
 
   document.querySelectorAll(".tab-bar .tab").forEach(a => {
     a.addEventListener("click", e => { e.preventDefault(); location.hash = a.getAttribute("href").replace("#/evals/", "#/runs/"); route(); });
+  });
+
+  view.querySelectorAll("tbody tr[data-run-id]").forEach(tr => {
+    tr.addEventListener("click", async () => {
+      const next = tr.nextElementSibling;
+      if (next && next.classList.contains("trace-expand")) { next.remove(); return; }
+      const svc = await api(`/services/${encodeURIComponent(tr.dataset.serviceId)}`);
+      const run = svc.agent_runs.find(r => String(r.id) === tr.dataset.runId);
+      const expand = document.createElement("tr");
+      expand.className = "trace-expand";
+      expand.innerHTML = `<td colspan="20" style="padding:0 16px 12px;background:var(--surface)"><div style="border-left:3px solid var(--accent);padding-left:12px">
+        ${run?.trace?.length ? traceList(run.trace) : "<p class='muted' style='padding:8px 0'>No trace recorded.</p>"}
+      </div></td>`;
+      tr.after(expand);
+    });
   });
 }
 
