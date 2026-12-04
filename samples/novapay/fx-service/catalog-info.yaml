@@ -18,7 +18,7 @@ spec:
   type: service
   lifecycle: production
   owner: team-fx
-  system: novapay
+  system: novapay-payments
   dependsOn:
     - component:payments-service
     - component:treasury-service

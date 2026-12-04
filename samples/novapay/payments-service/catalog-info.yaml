@@ -17,7 +17,7 @@ spec:
   type: service
   lifecycle: production
   owner: team-payments
-  system: novapay
+  system: novapay-payments
   dependsOn:
     - component:ledger-service
     - component:fraud-service

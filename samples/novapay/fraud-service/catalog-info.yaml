@@ -17,7 +17,7 @@ spec:
   type: service
   lifecycle: production
   owner: team-risk
-  system: novapay
+  system: novapay-risk
   dependsOn:
     - component:payments-service
   providesApis:

@@ -1,0 +1,74 @@
+---
+# NovaPay top-level domain
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: novapay
+  description: NovaPay financial platform — payments, treasury, identity, risk, and finance
+spec:
+  owner: team-platform
+---
+# Payments — core payment processing, settlement, FX
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: novapay-payments
+  description: Payment initiation, settlement, and FX conversion
+  tags:
+    - payments
+    - fintech
+spec:
+  owner: team-payments
+  domain: novapay
+---
+# Treasury — liquidity management and funding
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: novapay-treasury
+  description: Intraday liquidity, cash pooling, and funding positions
+  tags:
+    - treasury
+    - fintech
+spec:
+  owner: team-treasury
+  domain: novapay
+---
+# Identity — authentication and KYC
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: novapay-identity
+  description: User authentication and KYC verification
+  tags:
+    - identity
+    - auth
+spec:
+  owner: team-identity
+  domain: novapay
+---
+# Risk — fraud detection and risk scoring
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: novapay-risk
+  description: Real-time transaction risk scoring and fraud prevention
+  tags:
+    - fraud
+    - risk
+spec:
+  owner: team-risk
+  domain: novapay
+---
+# Finance — ledger and accounting
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: novapay-finance
+  description: Double-entry ledger, reconciliation, and financial records
+  tags:
+    - ledger
+    - finance
+spec:
+  owner: team-finance
+  domain: novapay

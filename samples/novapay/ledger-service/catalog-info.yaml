@@ -17,6 +17,6 @@ spec:
   type: service
   lifecycle: production
   owner: team-finance
-  system: novapay
+  system: novapay-finance
   providesApis:
     - ledger-api
