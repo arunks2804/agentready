@@ -1,545 +1,62 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AgentReady — AI Coding Agent Readiness Platform</title>
-  <meta name="description" content="AgentReady finds whether a service is ready for AI coding agents before work is assigned. Live demo — real product, real model runs." />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AgentReady Demo</title>
+  <meta name="description" content="Narrated product demo of AgentReady, a service readiness platform for AI coding agents.">
   <style>
-    :root {
-      --bg: #0c0d10;
-      --surface: #141720;
-      --ink: #f1f5f9;
-      --soft: #94a3b8;
-      --muted: #64748b;
-      --brand: #3b82f6;
-      --brand-dim: rgba(59,130,246,.12);
-      --brand-border: rgba(59,130,246,.3);
-      --line: rgba(255,255,255,.07);
-      --green: #22c55e;
-      --red: #ef4444;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: var(--bg);
-      color: var(--ink);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      min-height: 100vh;
-    }
-
-    /* HERO */
-    .hero {
-      background: radial-gradient(ellipse 1400px 700px at 20% -10%, #0d2e5a 0%, var(--bg) 65%);
-      padding: 56px 24px 44px;
-      text-align: center;
-      position: relative;
-    }
-    .hero::after {
-      content: "";
-      position: absolute;
-      bottom: 0; left: 0; right: 0; height: 1px;
-      background: linear-gradient(90deg, transparent, var(--brand-border), transparent);
-    }
-    .kicker {
-      display: inline-block;
-      color: var(--brand);
-      font-size: 11px;
-      letter-spacing: .15em;
-      text-transform: uppercase;
-      font-weight: 700;
-      background: var(--brand-dim);
-      border: 1px solid var(--brand-border);
-      padding: 5px 12px;
-      border-radius: 20px;
-      margin-bottom: 20px;
-    }
-    h1 {
-      font-size: clamp(28px, 5vw, 52px);
-      font-weight: 800;
-      letter-spacing: -.03em;
-      line-height: 1.1;
-      margin-bottom: 16px;
-    }
-    h1 span { color: var(--brand); }
-    .sub {
-      font-size: clamp(14px, 1.8vw, 17px);
-      color: var(--soft);
-      line-height: 1.6;
-      max-width: 620px;
-      margin: 0 auto 28px;
-    }
-    .hero-badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      justify-content: center;
-      margin-bottom: 28px;
-    }
-    .badge {
-      font-size: 11px;
-      padding: 4px 10px;
-      border-radius: 6px;
-      font-weight: 500;
-      border: 1px solid var(--line);
-      color: var(--soft);
-    }
-    .hero-cta { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-    .btn {
-      display: inline-flex; align-items: center; gap: 7px;
-      padding: 10px 22px; border-radius: 10px;
-      font-size: 14px; font-weight: 600; cursor: pointer;
-      text-decoration: none; border: none;
-      transition: filter .15s, transform .1s;
-    }
-    .btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
-    .btn-primary { background: var(--brand); color: #fff; }
-    .btn-ghost { background: transparent; color: var(--ink); border: 1px solid rgba(255,255,255,.2); }
-
-    /* STAGE WRAPPER */
-    .demo-wrap { max-width: 960px; margin: 0 auto; padding: 0 20px 56px; }
-
-    /* Stage dots nav */
-    .stage-nav {
-      display: flex; align-items: center; justify-content: center;
-      gap: 5px; padding: 28px 0 14px; flex-wrap: wrap;
-    }
-    .dot {
-      width: 7px; height: 7px; border-radius: 50%;
-      background: var(--muted); cursor: pointer;
-      transition: background .2s, width .2s; border: none; flex-shrink: 0;
-    }
-    .dot.active { background: var(--brand); width: 22px; border-radius: 3px; }
-    .dot:hover:not(.active) { background: var(--soft); }
-
-    .stage-label {
-      text-align: center; font-size: 11px; color: var(--muted);
-      letter-spacing: .08em; text-transform: uppercase;
-      margin-bottom: 10px; font-weight: 600;
-    }
-    .progress-wrap {
-      height: 2px; background: rgba(255,255,255,.07);
-      border-radius: 2px; margin-bottom: 16px; overflow: hidden;
-    }
-    .progress-fill { height: 100%; background: var(--brand); border-radius: 2px; transition: width .4s; }
-
-    /* STAGE CARD */
-    .stage-card {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      overflow: hidden;
-      box-shadow: 0 20px 60px rgba(0,0,0,.4);
-      transition: opacity .2s;
-    }
-    .stage-card.fade-out { opacity: 0; }
-
-    .stage-header {
-      display: flex; align-items: center; gap: 12px;
-      padding: 16px 20px; border-bottom: 1px solid var(--line);
-      background: rgba(255,255,255,.03);
-    }
-    .stage-icon { font-size: 20px; }
-    .stage-title { font-size: 16px; font-weight: 700; }
-    .stage-subtitle { font-size: 11px; color: var(--muted); margin-top: 1px; }
-    .stage-num-badge {
-      margin-left: auto; font-size: 10px; font-weight: 700;
-      color: var(--muted); border: 1px solid var(--line);
-      padding: 2px 8px; border-radius: 20px; white-space: nowrap;
-    }
-
-    /* SCREENSHOT */
-    .screenshot-wrap {
-      position: relative;
-      background: #000;
-      display: flex;
-      justify-content: center;
-      align-items: flex-start;
-      min-height: 320px;
-      overflow: hidden;
-    }
-    .screenshot-wrap img {
-      width: 100%;
-      max-width: 500px;
-      height: auto;
-      display: block;
-      object-fit: contain;
-    }
-    .screenshot-label {
-      position: absolute;
-      top: 10px; left: 10px;
-      background: rgba(0,0,0,.75);
-      color: var(--soft);
-      font-size: 11px;
-      padding: 3px 8px;
-      border-radius: 4px;
-      font-family: "SF Mono", monospace;
-    }
-
-    /* NARRATION + CAPTION */
-    .stage-caption {
-      padding: 18px 20px;
-      border-top: 1px solid var(--line);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .narration-box {
-      background: rgba(59,130,246,.07);
-      border: 1px solid var(--brand-border);
-      border-radius: 10px;
-      padding: 12px 14px;
-      font-size: 13.5px;
-      line-height: 1.65;
-      color: var(--soft);
-      position: relative;
-    }
-    .narration-box::before {
-      content: "🎙";
-      position: absolute; top: -10px; left: 12px;
-      background: var(--surface); padding: 0 4px; font-size: 14px;
-    }
-    .narration-box.speaking {
-      border-color: var(--brand);
-      animation: pulse 1.4s ease-in-out infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0); }
-      50% { box-shadow: 0 0 0 4px rgba(59,130,246,.18); }
-    }
-    .key-point {
-      font-size: 12px;
-      color: var(--muted);
-      display: flex; align-items: flex-start; gap: 6px;
-    }
-    .key-point b { color: var(--soft); }
-
-    /* CONTROLS */
-    .controls {
-      display: flex; align-items: center; justify-content: center;
-      gap: 10px; padding: 16px 0 6px;
-    }
-    .ctrl {
-      display: inline-flex; align-items: center; gap: 6px;
-      padding: 9px 18px; border-radius: 9px; font-size: 13px;
-      font-weight: 600; cursor: pointer;
-      border: 1px solid rgba(255,255,255,.15);
-      background: transparent; color: var(--ink);
-      transition: background .15s;
-    }
-    .ctrl:hover { background: rgba(255,255,255,.07); }
-    .ctrl:disabled { opacity: .3; cursor: not-allowed; }
-    .ctrl.play { background: var(--brand); border-color: var(--brand); padding: 9px 26px; }
-    .ctrl.play:hover { filter: brightness(1.1); background: var(--brand); }
-    .ctrl.play.active { background: #1d4ed8; border-color: #1d4ed8; }
-    .voice-status {
-      text-align: center; font-size: 11px; color: var(--muted);
-      min-height: 16px; padding-bottom: 4px;
-    }
-
-    /* VIDEO SECTION */
-    .video-section {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 44px 20px 0;
-    }
-    .video-section h2 {
-      font-size: 22px;
-      font-weight: 700;
-      margin-bottom: 6px;
-    }
-    .video-section .vdesc {
-      font-size: 14px;
-      color: var(--soft);
-      margin-bottom: 20px;
-    }
-    .video-wrap {
-      border-radius: 14px;
-      overflow: hidden;
-      border: 1px solid var(--line);
-      background: #000;
-      box-shadow: 0 20px 60px rgba(0,0,0,.5);
-    }
-    .video-wrap video {
-      width: 100%;
-      display: block;
-    }
-
-    /* FOOTER */
-    footer {
-      text-align: center; padding: 28px 20px 44px;
-      border-top: 1px solid var(--line);
-      color: var(--muted); font-size: 12px;
-    }
-    .footer-links {
-      display: flex; flex-wrap: wrap; gap: 8px 20px;
-      justify-content: center; margin-top: 14px;
-    }
-    .footer-links a {
-      color: var(--ink); text-decoration: none;
-      background: var(--brand-dim); border: 1px solid var(--brand-border);
-      padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 13px;
-    }
-    .footer-links a:hover { filter: brightness(1.15); }
+    :root { --bg: #0b1020; --panel: #111827; --ink: #f8fafc; --muted: #93c5fd; --soft: #cbd5e1; --brand: #3b82f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: radial-gradient(1200px 600px at 15% 0%, #1e3a5f 0%, var(--bg) 60%); color: var(--ink);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
+    main { max-width: 1200px; margin: 0 auto; padding: 40px 16px 56px; }
+    .kicker { color: var(--muted); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; }
+    h1 { font-size: clamp(30px, 5vw, 46px); margin: 8px 0 10px; letter-spacing: -.02em; }
+    p.lead { color: var(--soft); font-size: clamp(16px, 2.2vw, 19px); line-height: 1.55; margin: 0 0 24px; max-width: 860px; }
+    .player { background: #000; border-radius: 14px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); border: 1px solid rgba(147,197,253,.25); }
+    video { display: block; width: 100%; height: auto; }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 18px; color: var(--soft); font-size: 15px; }
+    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+    .links a { color: var(--ink); text-decoration: none; background: rgba(59,130,246,.18); border: 1px solid rgba(147,197,253,.45);
+      padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+    .links a.primary { background: var(--brand); border-color: var(--brand); }
+    .links a:hover { filter: brightness(1.15); }
+    ol { color: var(--soft); line-height: 1.7; font-size: 15px; padding-left: 22px; margin: 28px 0 0; }
+    ol b { color: var(--ink); }
+    .note { margin-top: 26px; font-size: 13px; color: #94a3b8; }
   </style>
 </head>
 <body>
-
-<section class="hero">
-  <div class="kicker">Real product · Real model runs · 10 Stages · en-GB voice</div>
-  <h1>Is your service ready for<br><span>AI coding agents</span>?</h1>
-  <p class="sub">AgentReady catches documentation drift, missing contracts, and misleading READMEs before a coding agent gets stuck — and proves the fix works.</p>
-  <div class="hero-badges">
-    <span class="badge">💳 Payments &amp; Fintech</span>
-    <span class="badge">🏗 Backstage catalog</span>
-    <span class="badge">🔀 nvidia/nemotron-3.5-super-vl-120b-a12b</span>
-    <span class="badge">📡 Live trace streaming</span>
-    <span class="badge">🎯 Ground truth eval</span>
-    <span class="badge">🏷 Jira AG-38 auto-created</span>
-  </div>
-  <div class="hero-cta">
-    <button class="btn btn-primary" onclick="startDemo()">▶ Play demo with voice</button>
-    <a class="btn btn-ghost" href="https://github.com/arunks2804/agentready" target="_blank">View on GitHub</a>
-  </div>
-</section>
-
-<div class="video-section">
-  <h2>Full demo — 6:30 min</h2>
-  <p class="vdesc">Backstage → Assess → Gap Agent → Findings → Fix Agent → Reassess → Coding Agent → Runs → Platform heatmap</p>
-  <div class="video-wrap">
-    <video controls preload="metadata" poster="">
-      <source src="demo/agentready-demo.mp4" type="video/mp4" />
-      Your browser does not support the video element.
-    </video>
-  </div>
-</div>
-
-<div class="demo-wrap">
-  <div class="stage-nav" id="stage-nav"></div>
-  <div class="stage-label" id="stage-label">Stage 1 of 10</div>
-  <div class="progress-wrap"><div class="progress-fill" id="progress-fill" style="width:10%"></div></div>
-  <div class="stage-card" id="stage-card"></div>
-  <div class="controls">
-    <button class="ctrl" id="prev-btn" onclick="go(-1)">← Prev</button>
-    <button class="ctrl play" id="play-btn" onclick="togglePlay()">▶ Play voice</button>
-    <button class="ctrl" id="next-btn" onclick="go(1)">Next →</button>
-  </div>
-  <div class="voice-status" id="voice-status">Click "Play voice" to hear narration, or use the dots to navigate.</div>
-</div>
-
-<footer>
-  <div>Real product screenshots · FastAPI + SQLite · NVIDIA NIM adaptive router · payments-service demo</div>
-  <div class="footer-links">
-    <a href="https://github.com/arunks2804/agentready" target="_blank">GitHub repository</a>
-    <a href="https://github.com/arunks2804/agentready/blob/main/PRODUCT_BRIEF.md" target="_blank">Product Brief</a>
-  </div>
-  <div style="margin-top:14px">Voice uses your browser's built-in speech synthesis (en-GB). No audio downloaded. Screenshots taken from the live prototype.</div>
-</footer>
-
-<script>
-const STAGES = [
-  {
-    num: 1, icon: "🏗", title: "NovaPay Catalog",
-    sub: "Backstage · localhost:3000 · All Components",
-    img: "demo/screenshots/01-backstage-catalog.jpg",
-    imgLabel: "localhost:3000/catalog",
-    narration: "Here's the NovaPay service catalog in Backstage. All four services are listed — payments, ledger, identity, and fraud — each with their owning team. AgentReady reads directly from this catalog. No second registry, no manual entry.",
-    point: "<b>Why it matters:</b> Catalog metadata — owner, lifecycle, dependencies — feeds straight into AgentReady on registration."
-  },
-  {
-    num: 2, icon: "💳", title: "payments-service",
-    sub: "Backstage · Component detail · team-payments",
-    img: "demo/screenshots/02-backstage-payments-service.jpg",
-    imgLabel: "localhost:3000/catalog/default/component/payments-service",
-    narration: "Payments-service belongs to team-payments, runs in production on the novapay system. Tags: payments, Python, tier-two, fintech. The description says core payment processing — initiation, status tracking, and refunds. AgentReady will read all of this from the catalog-info dot yaml URL.",
-    point: "<b>Registered as:</b> payments-service · owner: team-payments · lifecycle: production · tags: fintech, tier-2"
-  },
-  {
-    num: 3, icon: "📋", title: "Assess Readiness",
-    sub: "AgentReady · Payments Service · 7/17 · 11 open findings",
-    img: "demo/screenshots/03-agentready-readiness.jpg",
-    imgLabel: "localhost:8020/#/",
-    narration: "AgentReady has assessed payments-service. Seven of seventeen scripts pass. Eleven findings are open. Scripts check facts — files, contracts, CI configuration, test commands — in seconds, with no model calls. This score alone doesn't tell us whether documentation is correct.",
-    point: "<b>Key reading:</b> 7/17 checks passing — this is a fact score only. The Gap Agent is what judges whether the docs are actually usable."
-  },
-  {
-    num: 4, icon: "📏", title: "Script checks detail",
-    sub: "AgentReady · 8 dimensions · per-check evidence",
-    img: "demo/screenshots/04-agentready-script-checks.jpg",
-    imgLabel: "localhost:8020/#/ (scrolled)",
-    narration: "Here are the script results by dimension. API context, one of two. Build environment, one of three — no dependency manifest, no setup section. Testing passes two of two. Delivery workflow fails both — no CI configuration, so required checks are invisible to any agent.",
-    point: "<b>Passes show existence, not correctness.</b> The Gap Agent reads the files and judges whether what exists is actually accurate."
-  },
-  {
-    num: 5, icon: "🤖", title: "Gap Agent — live trace",
-    sub: "nvidia/nemotron-3.5-super-vl-120b-a12b · router selected · 9 steps",
-    img: "demo/screenshots/05-gap-agent-live-trace.jpg",
-    imgLabel: "localhost:8020/#/ (run in progress)",
-    narration: "The Gap Analysis Agent is running live. The adaptive router picked nvidia slash nemotron-3.5-super-vl-120b-a12b automatically. Watch the trace stream: list files, read file README dot md, read file openapi dot yaml, read file src slash main dot py, read file tests, read catalog-info dot yaml, then search. Every step is real — no simulation.",
-    point: "<b>Router selected:</b> nvidia/nemotron-3.5-super-vl-120b-a12b · 9 steps · reading README, openapi, src/main.py, tests, catalog"
-  },
-  {
-    num: 6, icon: "🚨", title: "The finding — High severity",
-    sub: "Agent · README.md falsely claims PostgreSQL/Stripe · Jira AG-38",
-    img: "demo/screenshots/07-high-finding-agent.jpg",
-    imgLabel: "localhost:8020/#/findings (scrolled to agent finding)",
-    narration: "The agent surfaces a High severity finding. README dot md falsely claims PostgreSQL via SQLAlchemy and Stripe for card processing. The actual code, in src slash main dot py, uses a plain in-memory Python dictionary. The agent quotes the exact lines from both files as evidence. Jira ticket AG-38 was auto-created for team-payments and is marked To Do. Any coding agent reading this README would generate database migrations and Stripe webhook handlers that the codebase cannot support.",
-    point: "<b>Evidence from real files:</b> README claims DATABASE_URL + STRIPE_SECRET_KEY; src/main.py has `_payments: dict = {}` — no imports."
-  },
-  {
-    num: 7, icon: "📂", title: "Findings page",
-    sub: "AgentReady · 11 open · 1 from Agent · 10 from scripts",
-    img: "demo/screenshots/06-findings-page.jpg",
-    imgLabel: "localhost:8020/#/findings",
-    narration: "The Findings page shows all eleven open findings — one from the Gap Analysis Agent with a Jira ticket, ten from scripts. Each finding has an owner, severity, evidence, a recommendation, and a closure rule. Run Fix Agent targets only the agent finding. Reassess re-runs the scripts.",
-    point: "<b>Closure rule:</b> findings only close through reassessment — never self-reported. Run Fix Agent → Reassess to verify the fix worked."
-  },
-  {
-    num: 8, icon: "📊", title: "Run history",
-    sub: "Runs · Gap Agent × 2 · nemotron-3.5-super-vl-120b-a12b both times",
-    img: "demo/screenshots/08-runs-complete.jpg",
-    imgLabel: "localhost:8020/#/runs",
-    narration: "The Runs page shows both Gap Agent runs on payments-service. Both picked nemotron-3.5-super-vl-120b-a12b via NVIDIA NIM. Ground truth coverage includes identity, payments, ledger, and fraud services — five planted gaps total. Green is 80% or above. The score column shows how many ground truth gaps each run caught.",
-    point: "<b>Eval:</b> Every gap agent run is scored against 5 planted ground-truth gaps. Model, service, GT score shown per run — compare side by side."
-  },
-  {
-    num: 9, icon: "🌡", title: "Platform heatmap",
-    sub: "Platform view · 5 services · score per dimension",
-    img: "demo/screenshots/09-platform-heatmap.jpg",
-    imgLabel: "localhost:8020/#/platform",
-    narration: "The readiness heatmap shows all five services across every dimension, zero to one hundred. Payments-service scores 100 on testing and 75 on API context. Notifications-service is zeros across the board — it hasn't been assessed. Deeper blue is a higher score. The platform team reads this to decide where to invest centrally.",
-    point: "<b>Cross-service view:</b> Platform team spots shared gaps here — one fix applied centrally beats the same fix applied 5 times independently."
-  },
-  {
-    num: 10, icon: "🔁", title: "Recurring blockers",
-    sub: "Platform view · dimension rollup · services affected",
-    img: "demo/screenshots/10-platform-recurring-blockers.jpg",
-    imgLabel: "localhost:8020/#/platform (recurring blockers)",
-    narration: "The recurring blockers table shows which dimensions are failing across the most services. Code understanding, API context, Build environment, and Delivery workflow each have ten open findings across five services. Discovery has seven. These are the shared problems worth solving once at the platform level — not by each team independently. That's the return on investing in readiness.",
-    point: "<b>The investment case:</b> API context gaps across 5 services → one shared OpenAPI template solves all five. Not five separate tickets."
-  }
-];
-
-let current = 0, speaking = false, utter = null, autoAdvance = false;
-
-function renderDots() {
-  document.getElementById('stage-nav').innerHTML =
-    STAGES.map((s,i) => `<button class="dot ${i===current?'active':''}" title="Stage ${i+1}: ${s.title}" onclick="jumpTo(${i})"></button>`).join('');
-}
-
-function renderStage(idx, animate) {
-  const s = STAGES[idx];
-  const card = document.getElementById('stage-card');
-  if (animate) { card.classList.add('fade-out'); setTimeout(() => { _inner(s, card); card.classList.remove('fade-out'); }, 180); }
-  else _inner(s, card);
-  document.getElementById('stage-label').textContent = `Stage ${idx+1} of ${STAGES.length}  —  ${s.title}`;
-  document.getElementById('progress-fill').style.width = `${((idx+1)/STAGES.length)*100}%`;
-  document.getElementById('prev-btn').disabled = idx === 0;
-  document.getElementById('next-btn').disabled = idx === STAGES.length-1;
-  renderDots();
-}
-
-function _inner(s, card) {
-  card.innerHTML = `
-    <div class="stage-header">
-      <span class="stage-icon">${s.icon}</span>
-      <div>
-        <div class="stage-title">${s.title}</div>
-        <div class="stage-subtitle">${s.sub}</div>
-      </div>
-      <span class="stage-num-badge">Stage ${s.num} / 10</span>
+  <main>
+    <div class="kicker">Product demo · 7 minutes · with sound</div>
+    <h1>AgentReady</h1>
+    <p class="lead">Coding agents read your documentation. When a README describes infrastructure that isn't there, they generate migrations and configuration for a codebase that can't support it. AgentReady scans each service before an agent is assigned — finds what's misleading, applies a targeted correction, and verifies the fix closed the gap.</p>
+    <div class="player">
+      <video controls preload="metadata" playsinline poster="demo/screenshots/03-agentready-readiness.jpg">
+        <source src="demo/agentready-demo.mp4" type="video/mp4">
+        Your browser can't play this video. <a href="demo/agentready-demo.mp4">Download the MP4</a>.
+      </video>
     </div>
-    <div class="screenshot-wrap">
-      <img src="${s.img}" alt="${s.title} screenshot" loading="lazy" />
-      <div class="screenshot-label">${s.imgLabel}</div>
+    <div class="meta">
+      <span>1440×900 · British voiceover</span>
+      <span>Live recording of the working application</span>
     </div>
-    <div class="stage-caption">
-      <div class="narration-box" id="narration-box">${s.narration}</div>
-      <div class="key-point">ℹ️ ${s.point}</div>
-    </div>`;
-}
-
-function jumpTo(idx) { stopSpeech(); current = idx; renderStage(current, true); }
-function go(dir) { stopSpeech(); current = Math.max(0, Math.min(STAGES.length-1, current+dir)); renderStage(current, true); }
-
-function stopSpeech() {
-  if (window.speechSynthesis) window.speechSynthesis.cancel();
-  speaking = false; utter = null;
-  document.getElementById('play-btn').textContent = '▶ Play voice';
-  document.getElementById('play-btn').classList.remove('active');
-  setStatus('');
-}
-
-function setStatus(m) { document.getElementById('voice-status').textContent = m; }
-
-function getVoice() {
-  const vs = window.speechSynthesis.getVoices();
-  for (const p of [
-    v => v.lang==='en-GB' && /female|woman/i.test(v.name),
-    v => v.lang==='en-GB',
-    v => v.lang.startsWith('en-') && /female|woman|samantha|zira/i.test(v.name),
-    v => v.lang.startsWith('en')
-  ]) { const v = vs.find(p); if (v) return v; }
-  return vs[0] || null;
-}
-
-function speakStage(idx, then) {
-  if (!window.speechSynthesis) { setStatus('Speech not available — try Chrome or Edge.'); return; }
-  window.speechSynthesis.cancel();
-  const s = STAGES[idx];
-  utter = new SpeechSynthesisUtterance(s.narration);
-  const v = getVoice(); if (v) utter.voice = v;
-  utter.lang = 'en-GB'; utter.rate = 0.93; utter.pitch = 1.0;
-  const box = document.getElementById('narration-box');
-  if (box) box.classList.add('speaking');
-  utter.onstart = () => {
-    speaking = true;
-    setStatus(`Speaking stage ${idx+1} of ${STAGES.length} — ${STAGES[idx].title}`);
-    document.getElementById('play-btn').textContent = '⏹ Stop';
-    document.getElementById('play-btn').classList.add('active');
-  };
-  utter.onend = () => {
-    speaking = false;
-    if (box) box.classList.remove('speaking');
-    document.getElementById('play-btn').textContent = '▶ Play voice';
-    document.getElementById('play-btn').classList.remove('active');
-    if (autoAdvance && then) then();
-    else setStatus('Done. Press Next → or click a dot to continue.');
-  };
-  utter.onerror = () => {
-    speaking = false;
-    setStatus('Speech error — try Chrome or Edge.');
-    document.getElementById('play-btn').textContent = '▶ Play voice';
-    document.getElementById('play-btn').classList.remove('active');
-  };
-  window.speechSynthesis.speak(utter);
-}
-
-function togglePlay() {
-  if (speaking) { stopSpeech(); autoAdvance = false; }
-  else { autoAdvance = false; speakStage(current, null); }
-}
-
-function startDemo() {
-  current = 0; renderStage(0, false); autoAdvance = true;
-  window.scrollTo({ top: document.querySelector('.demo-wrap').offsetTop - 20, behavior: 'smooth' });
-  setTimeout(() => playNext(), 500);
-}
-
-function playNext() {
-  renderStage(current, current > 0);
-  speakStage(current, () => {
-    if (current < STAGES.length-1) { current++; setTimeout(playNext, 700); }
-    else { autoAdvance = false; setStatus('Demo complete — click any dot to revisit a stage.'); }
-  });
-}
-
-window.addEventListener('DOMContentLoaded', () => {
-  renderStage(0, false);
-  if (window.speechSynthesis) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.addEventListener('voiceschanged', () => {});
-  }
-});
-</script>
+    <ol>
+      <li><b>The catalog:</b> your service registered from Backstage — owner, tier, lifecycle — no second registry to maintain.</li>
+      <li><b>The score:</b> 17 automated checks in seconds: does an OpenAPI spec exist? Is there a test command? A CI configuration? Facts, not judgement.</li>
+      <li><b>The gap:</b> the agent reads every file — README, spec, source, tests — and surfaces what scripts can't catch: a README that describes infrastructure the codebase doesn't have.</li>
+      <li><b>The fix:</b> one targeted correction, automatically applied. The misleading section rewritten. Reviewable by the owning team before the next agent run.</li>
+      <li><b>The proof:</b> reassessment reruns every check plus a second agent that verifies the correction is actually in the file. The finding closes.</li>
+      <li><b>The trace:</b> every step recorded — which files were read, which tools ran. Click any run to expand the full audit trail.</li>
+      <li><b>The platform view:</b> the same gap appearing across five services. One fix at the platform level, not five separate tickets.</li>
+    </ol>
+    <div class="links">
+      <a class="primary" href="https://github.com/arunks2804/agentready">View the repository</a>
+      <a href="https://github.com/arunks2804/agentready/blob/main/PRODUCT_BRIEF.md">Read the Product Brief</a>
+      <a href="demo/agentready-demo.mp4" download>Download the MP4</a>
+    </div>
+    <p class="note">All application footage is a live recording. Every finding, score, and trace shown is computed by the running system.</p>
+  </main>
 </body>
 </html>
