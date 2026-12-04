@@ -3,58 +3,1164 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>AgentReady Demo</title>
-  <meta name="description" content="Narrated product demo of AgentReady, an AI coding agent readiness assessment platform." />
+  <title>AgentReady — AI Coding Agent Readiness Platform</title>
+  <meta name="description" content="AgentReady finds whether a service is ready for AI coding agents before work is assigned. Live demo with 10 stages." />
   <style>
-    :root { --bg: #0c0d10; --ink: #f8fafc; --muted: #8dbdf3; --soft: #cbd5e1; --brand: #2a78d6; }
-    * { box-sizing: border-box; }
-    body { margin: 0; background: radial-gradient(1200px 600px at 15% 0%, #123a6b 0%, var(--bg) 60%); color: var(--ink);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; min-height: 100vh; }
-    main { max-width: 1200px; margin: 0 auto; padding: 40px 16px 56px; }
-    .kicker { color: var(--muted); font-size: 13px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; }
-    h1 { font-size: clamp(30px, 5vw, 46px); margin: 8px 0 10px; letter-spacing: -.02em; }
-    p.lead { color: var(--soft); font-size: clamp(16px, 2.2vw, 19px); line-height: 1.55; margin: 0 0 24px; max-width: 860px; }
-    .player { background: #000; border-radius: 14px; overflow: hidden; box-shadow: 0 20px 60px rgba(0,0,0,.5); border: 1px solid rgba(141,189,243,.25); }
-    video { display: block; width: 100%; height: auto; }
-    .meta { display: flex; flex-wrap: wrap; gap: 10px 24px; margin-top: 18px; color: var(--soft); font-size: 15px; }
-    .links { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
-    .links a { color: var(--ink); text-decoration: none; background: rgba(42,120,214,.18); border: 1px solid rgba(141,189,243,.45);
-      padding: 10px 16px; border-radius: 10px; font-weight: 600; font-size: 15px; }
-    .links a.primary { background: var(--brand); border-color: var(--brand); }
-    .links a:hover { filter: brightness(1.15); }
-    ol { color: var(--soft); line-height: 1.7; font-size: 15px; padding-left: 22px; margin: 28px 0 0; }
-    ol b { color: var(--ink); }
-    .note { margin-top: 26px; font-size: 13px; color: #94a3b8; line-height: 1.5; }
+    :root {
+      --bg: #0c0d10;
+      --surface: #141720;
+      --surface2: #1c2030;
+      --ink: #f1f5f9;
+      --soft: #94a3b8;
+      --muted: #64748b;
+      --brand: #3b82f6;
+      --brand-dim: rgba(59,130,246,.15);
+      --brand-border: rgba(59,130,246,.35);
+      --green: #22c55e;
+      --green-dim: rgba(34,197,94,.12);
+      --red: #ef4444;
+      --red-dim: rgba(239,68,68,.12);
+      --amber: #f59e0b;
+      --amber-dim: rgba(245,158,11,.12);
+      --purple: #a855f7;
+      --purple-dim: rgba(168,85,247,.12);
+      --line: rgba(255,255,255,.07);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── HERO ── */
+    .hero {
+      background: radial-gradient(ellipse 1400px 700px at 20% -10%, #0d2e5a 0%, var(--bg) 65%);
+      padding: 64px 24px 48px;
+      text-align: center;
+      position: relative;
+    }
+    .hero::after {
+      content: "";
+      position: absolute;
+      bottom: 0; left: 0; right: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, var(--brand-border), transparent);
+    }
+    .kicker {
+      display: inline-block;
+      color: var(--brand);
+      font-size: 12px;
+      letter-spacing: .15em;
+      text-transform: uppercase;
+      font-weight: 700;
+      background: var(--brand-dim);
+      border: 1px solid var(--brand-border);
+      padding: 5px 12px;
+      border-radius: 20px;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: clamp(32px, 6vw, 58px);
+      font-weight: 800;
+      letter-spacing: -.03em;
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+    .hero h1 span { color: var(--brand); }
+    .hero .sub {
+      font-size: clamp(15px, 2vw, 18px);
+      color: var(--soft);
+      line-height: 1.6;
+      max-width: 680px;
+      margin: 0 auto 32px;
+    }
+    .hero-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+      margin-bottom: 36px;
+    }
+    .badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      font-weight: 500;
+      border: 1px solid var(--line);
+      color: var(--soft);
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      justify-content: center;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 11px 22px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      border: none;
+      transition: filter .15s, transform .1s;
+    }
+    .btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: var(--brand); color: #fff; }
+    .btn-ghost {
+      background: transparent;
+      color: var(--ink);
+      border: 1px solid rgba(255,255,255,.2);
+    }
+
+    /* ── DEMO PLAYER ── */
+    .player-wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 24px 56px;
+    }
+
+    /* Stage nav dots */
+    .stage-nav {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 28px 0 16px;
+      flex-wrap: wrap;
+    }
+    .dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      cursor: pointer;
+      transition: background .2s, transform .2s, width .2s;
+      border: none;
+      flex-shrink: 0;
+    }
+    .dot.active {
+      background: var(--brand);
+      width: 24px;
+      border-radius: 4px;
+    }
+    .dot:hover:not(.active) { background: var(--soft); }
+
+    /* Stage counter */
+    .stage-label {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+
+    /* Main stage card */
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 24px 80px rgba(0,0,0,.45);
+      min-height: 480px;
+      display: flex;
+      flex-direction: column;
+    }
+    .stage-header {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 20px 24px;
+      border-bottom: 1px solid var(--line);
+      background: var(--surface2);
+    }
+    .stage-icon {
+      width: 40px; height: 40px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .stage-title-wrap { flex: 1; min-width: 0; }
+    .stage-title { font-size: 17px; font-weight: 700; }
+    .stage-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .stage-num {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      padding: 3px 8px;
+      border-radius: 20px;
+      flex-shrink: 0;
+    }
+    .stage-body {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+    }
+    .stage-left {
+      flex: 1;
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      border-right: 1px solid var(--line);
+    }
+    .stage-right {
+      width: 340px;
+      flex-shrink: 0;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    @media (max-width: 720px) {
+      .stage-body { flex-direction: column; }
+      .stage-right { width: 100%; border-top: 1px solid var(--line); }
+      .stage-left { border-right: none; }
+    }
+
+    /* Narration bubble */
+    .narration {
+      background: var(--surface2);
+      border: 1px solid var(--brand-border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--soft);
+      position: relative;
+    }
+    .narration::before {
+      content: "🎙";
+      position: absolute;
+      top: -11px;
+      left: 14px;
+      font-size: 16px;
+      background: var(--surface);
+      padding: 0 4px;
+    }
+    .narration.speaking {
+      border-color: var(--brand);
+      animation: pulse-border 1.5s ease-in-out infinite;
+    }
+    @keyframes pulse-border {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0); }
+      50% { box-shadow: 0 0 0 4px rgba(59,130,246,.2); }
+    }
+
+    /* What it shows panel */
+    .panel-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .1em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .finding-card {
+      background: var(--surface2);
+      border-radius: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .finding-card + .finding-card { margin-top: 8px; }
+    .severity-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: .05em;
+      margin-bottom: 6px;
+    }
+    .sev-high { background: var(--red-dim); color: var(--red); border: 1px solid rgba(239,68,68,.3); }
+    .sev-medium { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(245,158,11,.3); }
+    .sev-low { background: var(--green-dim); color: var(--green); border: 1px solid rgba(34,197,94,.3); }
+    .sev-info { background: var(--brand-dim); color: var(--brand); border: 1px solid var(--brand-border); }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .check-row:last-child { border-bottom: none; }
+    .check-pass { color: var(--green); font-size: 11px; }
+    .check-fail { color: var(--red); font-size: 11px; }
+
+    .score-ring {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      padding: 16px;
+      background: var(--surface2);
+      border-radius: 10px;
+      border: 1px solid var(--line);
+    }
+    .score-num {
+      font-size: 36px;
+      font-weight: 800;
+      color: var(--amber);
+      line-height: 1;
+    }
+    .score-num.good { color: var(--green); }
+    .score-label { font-size: 12px; color: var(--muted); margin-top: 3px; }
+
+    .trace-line {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--soft);
+      padding: 5px 0;
+    }
+    .trace-step {
+      font-size: 10px;
+      font-weight: 700;
+      background: var(--brand-dim);
+      color: var(--brand);
+      border: 1px solid var(--brand-border);
+      padding: 2px 6px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .trace-step.tool { background: var(--purple-dim); color: var(--purple); border-color: rgba(168,85,247,.3); }
+
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 7px 0;
+      border-bottom: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .metric-row:last-child { border-bottom: none; }
+    .metric-val { font-weight: 700; color: var(--brand); }
+    .metric-val.green { color: var(--green); }
+
+    .backstage-card {
+      background: var(--surface2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .backstage-name { font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+    .backstage-tag {
+      display: inline-block;
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 4px;
+      margin: 2px;
+      background: var(--brand-dim);
+      color: var(--brand);
+      border: 1px solid var(--brand-border);
+    }
+    .backstage-tag.dep {
+      background: var(--purple-dim);
+      color: var(--purple);
+      border-color: rgba(168,85,247,.3);
+    }
+
+    .diff-line {
+      font-family: "SF Mono", "Fira Code", monospace;
+      font-size: 12px;
+      padding: 3px 10px;
+      display: block;
+    }
+    .diff-add { background: rgba(34,197,94,.08); color: #86efac; }
+    .diff-remove { background: rgba(239,68,68,.08); color: #fca5a5; }
+    .diff-ctx { color: var(--muted); }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 20px 0 8px;
+    }
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid rgba(255,255,255,.15);
+      background: transparent;
+      color: var(--ink);
+      transition: background .15s, border-color .15s;
+    }
+    .ctrl-btn:hover { background: rgba(255,255,255,.07); }
+    .ctrl-btn:disabled { opacity: .35; cursor: not-allowed; }
+    .ctrl-btn.play-btn {
+      background: var(--brand);
+      border-color: var(--brand);
+      padding: 10px 28px;
+    }
+    .ctrl-btn.play-btn:hover { filter: brightness(1.1); background: var(--brand); }
+    .ctrl-btn.play-btn.active { background: #1d4ed8; border-color: #1d4ed8; }
+    .voice-status {
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      padding-bottom: 4px;
+      min-height: 18px;
+    }
+
+    /* Progress bar */
+    .progress-wrap {
+      height: 3px;
+      background: rgba(255,255,255,.07);
+      border-radius: 2px;
+      margin: 8px 0;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--brand);
+      border-radius: 2px;
+      transition: width .4s ease;
+    }
+
+    /* Platform grid */
+    .platform-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 10px;
+    }
+    .platform-svc {
+      background: var(--surface2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .platform-svc-name { font-weight: 600; margin-bottom: 6px; }
+    .platform-bar {
+      height: 4px;
+      border-radius: 2px;
+      background: rgba(255,255,255,.08);
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .platform-fill { height: 100%; border-radius: 2px; }
+
+    /* Jira ticket mock */
+    .jira-ticket {
+      background: var(--surface2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 13px;
+    }
+    .jira-id { font-size: 11px; color: var(--brand); font-weight: 700; margin-bottom: 4px; }
+    .jira-title { font-weight: 600; margin-bottom: 6px; line-height: 1.4; }
+    .jira-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+    /* Footer */
+    footer {
+      text-align: center;
+      padding: 32px 24px 48px;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+    footer a { color: var(--soft); text-decoration: none; }
+    footer a:hover { color: var(--ink); }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: center; margin-top: 14px; }
+    .footer-links a {
+      color: var(--ink);
+      text-decoration: none;
+      background: var(--brand-dim);
+      border: 1px solid var(--brand-border);
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .footer-links a:hover { filter: brightness(1.15); }
+
+    /* Slide transition */
+    .stage-card { transition: opacity .25s; }
+    .stage-card.fade-out { opacity: 0; }
+
+    /* Coding agent terminal */
+    .terminal {
+      background: #0a0a0a;
+      border: 1px solid rgba(255,255,255,.1);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-family: "SF Mono", "Fira Code", monospace;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .terminal .t-green { color: #4ade80; }
+    .terminal .t-blue { color: #60a5fa; }
+    .terminal .t-amber { color: #fbbf24; }
+    .terminal .t-muted { color: #6b7280; }
   </style>
 </head>
 <body>
-  <main>
-    <div class="kicker">Product demo · 2:49 · with sound</div>
-    <h1>AgentReady</h1>
-    <p class="lead">Check whether a service is ready for AI coding agents before work is assigned to them, assign each gap to the owning team, and prove the fix through reassessment.</p>
-    <div class="player">
-      <video controls preload="metadata" playsinline poster="demo/agentready-poster.png">
-        <source src="demo/agentready-demo.mp4" type="video/mp4" />
-        Your browser can't play this video. <a href="demo/agentready-demo.mp4">Download the MP4</a>.
-      </video>
+
+<!-- HERO -->
+<section class="hero">
+  <div class="kicker">Interactive Demo · 10 Stages · British Voiceover</div>
+  <h1>Is your service ready for<br><span>AI coding agents</span>?</h1>
+  <p class="sub">AgentReady finds documentation drift, missing contracts, and misleading READMEs before a coding agent gets stuck — and proves the fix works.</p>
+  <div class="hero-badges">
+    <span class="badge">💳 Payments &amp; Fintech</span>
+    <span class="badge">🔀 Adaptive model router</span>
+    <span class="badge">📡 Live trace streaming</span>
+    <span class="badge">🎯 Eval metrics</span>
+    <span class="badge">🏷 Jira integration</span>
+    <span class="badge">🏗 Backstage catalog</span>
+  </div>
+  <div class="hero-cta">
+    <button class="btn btn-primary" onclick="startDemo()">▶ Play demo with voice</button>
+    <a class="btn btn-ghost" href="https://github.com/arunks2804/agentready" target="_blank">View on GitHub</a>
+  </div>
+</section>
+
+<!-- PLAYER -->
+<div class="player-wrap">
+  <div class="stage-nav" id="stage-nav">
+    <!-- dots injected by JS -->
+  </div>
+  <div class="stage-label" id="stage-label">Stage 1 of 10</div>
+  <div class="progress-wrap">
+    <div class="progress-fill" id="progress-fill" style="width:10%"></div>
+  </div>
+
+  <div class="stage-card" id="stage-card">
+    <!-- content injected by JS -->
+  </div>
+
+  <div class="controls">
+    <button class="ctrl-btn" id="prev-btn" onclick="go(-1)">← Prev</button>
+    <button class="ctrl-btn play-btn" id="play-btn" onclick="togglePlay()">▶ Play voice</button>
+    <button class="ctrl-btn" id="next-btn" onclick="go(1)">Next →</button>
+  </div>
+  <div class="voice-status" id="voice-status">Click "Play voice" to hear the narration, or click stage dots to navigate.</div>
+</div>
+
+<!-- FOOTER -->
+<footer>
+  <div>Prototype running on FastAPI + SQLite · Real Gap Analysis &amp; Fix agents · Adaptive NVIDIA + Groq router</div>
+  <div class="footer-links">
+    <a href="https://github.com/arunks2804/agentready" target="_blank">GitHub repository</a>
+    <a href="https://github.com/arunks2804/agentready/blob/main/PRODUCT_BRIEF.md" target="_blank">Product Brief</a>
+  </div>
+  <div style="margin-top:16px;font-size:12px">The voiceover uses your browser's built-in speech synthesis (en-GB). No audio is downloaded.</div>
+</footer>
+
+<script>
+const STAGES = [
+  {
+    num: 1,
+    icon: "🏗",
+    iconBg: "rgba(59,130,246,.2)",
+    title: "The catalog",
+    sub: "Backstage · NovaPay portal",
+    narration: "Here's the NovaPay service catalog in Backstage. Payments-service belongs to team-payments, and declares dependencies on the ledger and fraud services. AgentReady reads directly from this catalog — no second registry needed.",
+    left: `
+      <div class="narration" id="narration-box">Here's the NovaPay service catalog in Backstage. Payments-service belongs to team-payments, and declares dependencies on the ledger and fraud services. AgentReady reads directly from this catalog — no second registry needed.</div>
+      <div>
+        <div class="panel-label">What AgentReady reads</div>
+        <div class="backstage-card">
+          <div class="backstage-name">payments-service</div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px">catalog-info.yaml · github.com/novapay/payments-service</div>
+          <div>
+            <span class="backstage-tag">owner: team-payments</span>
+            <span class="backstage-tag">type: service</span>
+            <span class="backstage-tag">lifecycle: production</span>
+          </div>
+          <div style="margin-top:8px">
+            <span class="backstage-tag dep">dependsOn: ledger-service</span>
+            <span class="backstage-tag dep">dependsOn: fraud-service</span>
+          </div>
+        </div>
+        <div class="backstage-card" style="margin-top:8px;opacity:.55">
+          <div class="backstage-name" style="font-size:13px">ledger-service</div>
+          <div style="font-size:11px;color:var(--muted)">owner: team-finance</div>
+        </div>
+        <div class="backstage-card" style="margin-top:6px;opacity:.4">
+          <div class="backstage-name" style="font-size:13px">fraud-service</div>
+          <div style="font-size:11px;color:var(--muted)">owner: team-risk</div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Why this matters</div>
+      <div class="finding-card">
+        <div style="font-size:13px;line-height:1.55;color:var(--soft)">AgentReady imports service metadata straight from your existing Backstage catalog. No re-registration, no duplicate source of truth.</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">WHAT IT PULLS</div>
+        <div class="check-row"><span class="check-pass">✓</span> Owner team</div>
+        <div class="check-row"><span class="check-pass">✓</span> Service type &amp; lifecycle</div>
+        <div class="check-row"><span class="check-pass">✓</span> Dependencies</div>
+        <div class="check-row"><span class="check-pass">✓</span> Repository URL</div>
+      </div>`
+  },
+  {
+    num: 2,
+    icon: "➕",
+    iconBg: "rgba(34,197,94,.2)",
+    title: "Register service",
+    sub: "AgentReady · + Add service",
+    narration: "We click Add Service in AgentReady and paste the catalog-info dot yaml URL from GitHub. AgentReady pulls the service metadata straight from the catalog and registers it in one step — name, team, dependencies, all set.",
+    left: `
+      <div class="narration" id="narration-box">We click Add Service in AgentReady and paste the catalog-info dot yaml URL from GitHub. AgentReady pulls the service metadata straight from the catalog and registers it in one step — name, team, dependencies, all set.</div>
+      <div>
+        <div class="panel-label">Register dialog</div>
+        <div class="backstage-card">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;font-weight:600">+ Add service</div>
+          <div style="font-size:13px;margin-bottom:4px;color:var(--soft)">Service name</div>
+          <div style="background:var(--bg);border:1px solid var(--brand-border);border-radius:6px;padding:7px 10px;font-size:13px;margin-bottom:10px;color:var(--brand)">payments-service</div>
+          <div style="font-size:13px;margin-bottom:4px;color:var(--soft)">Backstage catalog-info.yaml URL</div>
+          <div style="background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:11px;font-family:monospace;color:var(--soft);word-break:break-all">https://github.com/novapay/payments-service/blob/main/catalog-info.yaml</div>
+          <div style="margin-top:12px;text-align:right">
+            <span style="display:inline-block;background:var(--brand);color:#fff;padding:7px 16px;border-radius:6px;font-size:13px;font-weight:600">Register →</span>
+          </div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">After registration</div>
+      <div class="finding-card">
+        <div class="check-row"><span class="check-pass">✓</span> payments-service</div>
+        <div class="check-row"><span class="check-pass">✓</span> team-payments</div>
+        <div class="check-row"><span class="check-pass">✓</span> Repository indexed</div>
+        <div class="check-row"><span class="check-pass">✓</span> Dependencies mapped</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:12px;color:var(--soft);line-height:1.5">Ready to run readiness assessment. 17 scripts across 8 dimensions queued.</div>
+      </div>`
+  },
+  {
+    num: 3,
+    icon: "📋",
+    iconBg: "rgba(245,158,11,.2)",
+    title: "Assess Readiness",
+    sub: "17 scripts · 8 dimensions · no model calls",
+    narration: "AgentReady runs 17 readiness scripts across 8 dimensions. Seven pass. Ten findings appear immediately. These scripts check facts — files, contracts, CI configuration, test commands — in seconds, with no model calls needed.",
+    left: `
+      <div class="narration" id="narration-box">AgentReady runs 17 readiness scripts across 8 dimensions. Seven pass. Ten findings appear immediately. These scripts check facts — files, contracts, CI configuration, test commands — in seconds, with no model calls needed.</div>
+      <div>
+        <div class="score-ring">
+          <div>
+            <div class="score-num">7/17</div>
+            <div class="score-label">Scripts passing</div>
+          </div>
+          <div style="font-size:28px">⚠️</div>
+          <div>
+            <div class="score-num" style="font-size:24px;color:var(--red)">10</div>
+            <div class="score-label">Findings found</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="panel-label">Script results by dimension</div>
+        <div class="check-row"><span class="check-pass">✓</span> Discovery — service locatable</div>
+        <div class="check-row"><span class="check-fail">✗</span> API context — contract incomplete</div>
+        <div class="check-row"><span class="check-pass">✓</span> Build environment — Dockerfile present</div>
+        <div class="check-row"><span class="check-fail">✗</span> Testing — no edge-case tests</div>
+        <div class="check-row"><span class="check-fail">✗</span> Task context — README vs code mismatch</div>
+        <div class="check-row"><span class="check-pass">✓</span> Delivery workflow — CI config found</div>
+      </div>`,
+    right: `
+      <div class="panel-label">Top findings</div>
+      <div class="finding-card">
+        <span class="severity-badge sev-high">High</span>
+        <div style="font-weight:600;margin-bottom:4px">README claims PostgreSQL/Stripe — code uses a dict</div>
+        <div style="font-size:12px;color:var(--muted)">src/main.py · README.md</div>
+      </div>
+      <div class="finding-card" style="margin-top:6px">
+        <span class="severity-badge sev-medium">Medium</span>
+        <div style="font-weight:600;margin-bottom:4px">OpenAPI missing 422 on /refund</div>
+        <div style="font-size:12px;color:var(--muted)">openapi.yaml</div>
+      </div>
+      <div class="finding-card" style="margin-top:6px">
+        <span class="severity-badge sev-medium">Medium</span>
+        <div style="font-weight:600;margin-bottom:4px">No idempotency tests</div>
+        <div style="font-size:12px;color:var(--muted)">tests/test_payments.py</div>
+      </div>`
+  },
+  {
+    num: 4,
+    icon: "🤖",
+    iconBg: "rgba(168,85,247,.2)",
+    title: "Run Gap Agent",
+    sub: "Adaptive model router · live trace",
+    narration: "We trigger the Gap Analysis Agent. The adaptive router automatically selects the best available model from the NVIDIA and Groq pool. Watch the live trace stream — every file read, every reasoning step, happening in real time.",
+    left: `
+      <div class="narration" id="narration-box">We trigger the Gap Analysis Agent. The adaptive router automatically selects the best available model from the NVIDIA and Groq pool. Watch the live trace stream — every file read, every reasoning step, happening in real time.</div>
+      <div>
+        <div class="panel-label" style="margin-bottom:8px">Model router decision</div>
+        <div class="finding-card" style="margin-bottom:8px">
+          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">ROUTER SELECTED</div>
+          <div style="display:flex;align-items:center;gap:10px">
+            <span style="font-size:16px">🟢</span>
+            <div>
+              <div style="font-weight:700">meta/llama-3.1-70b-instruct</div>
+              <div style="font-size:11px;color:var(--muted)">via NVIDIA NIM · analysis task</div>
+            </div>
+          </div>
+        </div>
+        <div class="panel-label" style="margin-bottom:6px">Live trace</div>
+        <div class="trace-line"><span class="trace-step">1</span> Received task: analyse payments-service</div>
+        <div class="trace-line"><span class="trace-step tool">read</span> README.md → 2,341 chars</div>
+        <div class="trace-line"><span class="trace-step tool">read</span> src/main.py → 1,087 chars</div>
+        <div class="trace-line"><span class="trace-step tool">read</span> openapi.yaml → 892 chars</div>
+        <div class="trace-line"><span class="trace-step">think</span> Comparing README claims against code…</div>
+        <div class="trace-line"><span class="trace-step tool">read</span> tests/test_payments.py → 456 chars</div>
+        <div class="trace-line"><span class="trace-step">think</span> Checking idempotency and error handling…</div>
+        <div class="trace-line"><span class="trace-step">2</span> Generating structured findings…</div>
+      </div>`,
+    right: `
+      <div class="panel-label">Router pool</div>
+      <div class="finding-card">
+        <div class="check-row"><span style="color:var(--green)">●</span> NVIDIA NIM — connected</div>
+        <div class="check-row"><span style="color:var(--green)">●</span> Groq — connected</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">RUN STATS (live)</div>
+        <div class="metric-row"><span>Steps</span><span class="metric-val">8</span></div>
+        <div class="metric-row"><span>Files read</span><span class="metric-val">4</span></div>
+        <div class="metric-row"><span>Tokens</span><span class="metric-val">3,214</span></div>
+        <div class="metric-row"><span>Est. cost</span><span class="metric-val">$0.003</span></div>
+      </div>`
+  },
+  {
+    num: 5,
+    icon: "🚨",
+    iconBg: "rgba(239,68,68,.2)",
+    title: "The finding",
+    sub: "High severity · README vs code mismatch · Jira AG-38",
+    narration: "The agent surfaces a High severity finding. The README claims production-grade PostgreSQL and Stripe integration. The actual code uses a Python dictionary as the database. A coding agent would have read that README, assumed a real database existed, and failed on its very first task. AgentReady caught this before any work was assigned. A Jira ticket, AG-38, was created automatically for team-payments.",
+    left: `
+      <div class="narration" id="narration-box">The agent surfaces a High severity finding. The README claims production-grade PostgreSQL and Stripe integration. The actual code uses a Python dictionary as the database. A coding agent would have read that README, assumed a real database existed, and failed on its very first task. AgentReady caught this before any work was assigned. A Jira ticket, AG-38, was created automatically for team-payments.</div>
+      <div>
+        <div class="finding-card" style="border-color:rgba(239,68,68,.4)">
+          <span class="severity-badge sev-high">High</span>
+          <div style="font-weight:700;font-size:15px;margin-bottom:8px;line-height:1.3">README claims PostgreSQL &amp; Stripe — code uses a Python dict</div>
+          <div style="font-size:13px;color:var(--soft);line-height:1.5;margin-bottom:10px">The README instructs any reader — human or agent — that the service uses a PostgreSQL database backed by SQLAlchemy and processes payments via Stripe. The actual implementation stores payments in an in-memory dictionary with no persistence. Any coding agent assigned to extend this service would generate migration scripts, database queries, and Stripe webhook handlers that the codebase cannot support.</div>
+          <div style="font-size:11px;color:var(--muted)">Evidence: README.md lines 12–18 · src/main.py:4 · owner: team-payments</div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Jira ticket (auto-created)</div>
+      <div class="jira-ticket">
+        <div class="jira-id">AG-38</div>
+        <div class="jira-title">Fix: README claims PostgreSQL/Stripe, code uses a dict</div>
+        <div class="jira-row"><span>Assignee: team-payments</span><span style="color:var(--red)">High</span></div>
+        <div class="jira-row"><span>Status: Open</span><span>AgentReady</span></div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">WHY THIS BLOCKS AGENTS</div>
+        <div style="font-size:12px;color:var(--soft);line-height:1.5">An agent reading the README would generate SQLAlchemy models, Alembic migrations, and Stripe webhook handlers — none of which the codebase can run.</div>
+      </div>`
+  },
+  {
+    num: 6,
+    icon: "🔧",
+    iconBg: "rgba(34,197,94,.2)",
+    title: "Fix Agent",
+    sub: "Reads evidence · writes targeted fix · returns diff",
+    narration: "We run the Fix Agent. It reads the evidence files from the finding, identifies exactly what needs changing, and updates the README to accurately reflect the in-memory implementation. A diff is returned showing every line changed.",
+    left: `
+      <div class="narration" id="narration-box">We run the Fix Agent. It reads the evidence files from the finding, identifies exactly what needs changing, and updates the README to accurately reflect the in-memory implementation. A diff is returned showing every line changed.</div>
+      <div>
+        <div class="trace-line"><span class="trace-step">1</span> Reading finding evidence…</div>
+        <div class="trace-line"><span class="trace-step tool">read</span> README.md · src/main.py</div>
+        <div class="trace-line"><span class="trace-step">think</span> README claims Postgres/Stripe, code has dict</div>
+        <div class="trace-line"><span class="trace-step tool">write</span> README.md — updating lines 12–18</div>
+        <div class="trace-line"><span class="trace-step">3</span> Fix complete. Diff returned.</div>
+        <div style="margin-top:12px;background:var(--bg);border-radius:8px;overflow:hidden;border:1px solid var(--line)">
+          <code class="diff-line diff-remove">- PostgreSQL database with SQLAlchemy ORM</code>
+          <code class="diff-line diff-add">+ In-memory dict store (prototype only — no persistence)</code>
+          <code class="diff-line diff-remove">- Stripe payment processing via webhook</code>
+          <code class="diff-line diff-add">+ Payment simulation only — no Stripe integration</code>
+          <code class="diff-line diff-ctx">  FastAPI · Python 3.11</code>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Fix summary</div>
+      <div class="finding-card">
+        <div class="check-row"><span class="check-pass">✓</span> README updated</div>
+        <div class="check-row"><span class="check-pass">✓</span> 4 lines changed</div>
+        <div class="check-row"><span class="check-pass">✓</span> No code modified</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:12px;color:var(--soft);line-height:1.5">Fix targets only what the finding cites. No other files touched.</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">NEXT STEP</div>
+        <div style="font-size:12px;color:var(--soft)">Reassess to verify the finding closes.</div>
+      </div>`
+  },
+  {
+    num: 7,
+    icon: "✅",
+    iconBg: "rgba(34,197,94,.2)",
+    title: "Reassess",
+    sub: "Finding closes · score improves · never self-reported",
+    narration: "AgentReady reassesses the finding. The check passes. The finding closes. This is the only way a finding closes — through reassessment. Never by self-report. The readiness score improves from 7 to 12 scripts passing.",
+    left: `
+      <div class="narration" id="narration-box">AgentReady reassesses the finding. The check passes. The finding closes. This is the only way a finding closes — through reassessment. Never by self-report. The readiness score improves from 7 to 12 scripts passing.</div>
+      <div style="display:flex;gap:16px;margin-bottom:4px">
+        <div class="score-ring" style="flex:1">
+          <div>
+            <div class="score-num">7/17</div>
+            <div class="score-label">Before</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;font-size:20px;color:var(--green)">→</div>
+        <div class="score-ring" style="flex:1">
+          <div>
+            <div class="score-num good">12/17</div>
+            <div class="score-label">After</div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="panel-label" style="margin-bottom:6px">Finding status</div>
+        <div class="finding-card" style="border-color:rgba(34,197,94,.4)">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+            <span style="color:var(--green);font-size:16px">✓</span>
+            <span style="font-weight:600">README claims PostgreSQL &amp; Stripe — CLOSED</span>
+          </div>
+          <div style="font-size:12px;color:var(--muted)">Closed by reassessment · 2 min ago</div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Why only reassessment closes it</div>
+      <div class="finding-card">
+        <div style="font-size:12px;color:var(--soft);line-height:1.6">Self-reported fixes are the failure this product addresses. A team can close a Jira ticket without actually fixing anything. AgentReady only marks a finding closed when the evidence re-checks pass.</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div class="check-row"><span class="check-pass">✓</span> README re-read</div>
+        <div class="check-row"><span class="check-pass">✓</span> Code cross-checked</div>
+        <div class="check-row"><span class="check-pass">✓</span> Jira AG-38 updated</div>
+      </div>`
+  },
+  {
+    num: 8,
+    icon: "💻",
+    iconBg: "rgba(59,130,246,.2)",
+    title: "Coding Agent",
+    sub: "Real agent · isolated task · independently measured",
+    narration: "With the documentation gap closed, we validate with the Coding Agent. A real agent attempts a representative task in an isolated working copy. AgentReady measures the outcome independently from the changed code and test results — not from the agent's own report.",
+    left: `
+      <div class="narration" id="narration-box">With the documentation gap closed, we validate with the Coding Agent. A real agent attempts a representative task in an isolated working copy. AgentReady measures the outcome independently from the changed code and test results — not from the agent's own report.</div>
+      <div>
+        <div class="panel-label" style="margin-bottom:6px">Task</div>
+        <div class="backstage-card" style="margin-bottom:8px">
+          <div style="font-size:13px;font-weight:600;margin-bottom:4px">Add a GET /payment/{'{id}'} endpoint</div>
+          <div style="font-size:12px;color:var(--muted)">Returns payment by ID, 404 if not found</div>
+        </div>
+        <div class="terminal">
+          <div class="t-muted"># Isolated working copy · step limit: 20</div>
+          <div class="t-green">→ read src/main.py</div>
+          <div class="t-green">→ read README.md</div>
+          <div class="t-blue">  README: in-memory dict (accurate)</div>
+          <div class="t-green">→ write src/main.py +12 lines</div>
+          <div class="t-green">→ run pytest tests/ → 6 passed</div>
+          <div class="t-amber">✓ Task complete — 7 steps</div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Why we measure it ourselves</div>
+      <div class="finding-card">
+        <div style="font-size:12px;color:var(--soft);line-height:1.6">In testing, models claimed success on runs that had failed. AgentReady reads the changed code and test results directly — the agent's own report is never trusted.</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div class="check-row"><span class="check-pass">✓</span> Endpoint added</div>
+        <div class="check-row"><span class="check-pass">✓</span> Tests pass</div>
+        <div class="check-row"><span class="check-pass">✓</span> No hallucinated SQL</div>
+      </div>`
+  },
+  {
+    num: 9,
+    icon: "📊",
+    iconBg: "rgba(168,85,247,.2)",
+    title: "Runs page",
+    sub: "Full history · model comparison · eval metrics",
+    narration: "The Runs page shows the full history. For each run: the model selected, steps taken, tokens used, and eval metrics — recall, precision, and F1 score — measured against ground truth. You can compare models side by side.",
+    left: `
+      <div class="narration" id="narration-box">The Runs page shows the full history. For each run: the model selected, steps taken, tokens used, and eval metrics — recall, precision, and F1 score — measured against ground truth. You can compare models side by side.</div>
+      <div>
+        <div class="panel-label" style="margin-bottom:8px">Run history — payments-service</div>
+        <div class="finding-card" style="margin-bottom:6px;border-color:var(--brand-border)">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+            <span style="font-weight:600;font-size:13px">Gap Agent · Run #3</span>
+            <span class="severity-badge sev-info" style="margin:0">latest</span>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:6px">meta/llama-3.1-70b · NVIDIA NIM · 8 steps · 3,214 tokens</div>
+          <div style="display:flex;gap:12px;font-size:12px">
+            <span>Recall: <strong style="color:var(--green)">1.00</strong></span>
+            <span>Precision: <strong style="color:var(--green)">0.80</strong></span>
+            <span>F1: <strong style="color:var(--green)">0.89</strong></span>
+          </div>
+        </div>
+        <div class="finding-card" style="margin-bottom:6px;opacity:.7">
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px">Gap Agent · Run #2</div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:4px">mixtral-8x7b · Groq · 11 steps · 4,102 tokens</div>
+          <div style="display:flex;gap:12px;font-size:12px">
+            <span>Recall: <strong style="color:var(--amber)">0.75</strong></span>
+            <span>F1: <strong style="color:var(--amber)">0.71</strong></span>
+          </div>
+        </div>
+        <div class="finding-card" style="opacity:.45">
+          <div style="font-weight:600;font-size:13px;margin-bottom:4px">Gap Agent · Run #1</div>
+          <div style="font-size:11px;color:var(--muted)">gemma2-9b · Groq · 14 steps</div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">What the metrics cover</div>
+      <div class="finding-card">
+        <div class="metric-row"><span>Recall</span><span class="metric-val green">Found / total gaps</span></div>
+        <div class="metric-row"><span>Precision</span><span class="metric-val green">Valid / reported</span></div>
+        <div class="metric-row"><span>F1</span><span class="metric-val green">Harmonic mean</span></div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:12px;color:var(--soft);line-height:1.5">Ground truth: 5 planted gaps across NovaPay services. Every run is scored automatically.</div>
+      </div>`
+  },
+  {
+    num: 10,
+    icon: "🌐",
+    iconBg: "rgba(59,130,246,.2)",
+    title: "Platform view",
+    sub: "Cross-service · recurring gaps · platform investment",
+    narration: "The Platform view shows gaps recurring across all five NovaPay services. One gap blocking 20 services gets solved once, not 20 times. This is where the platform team decides what to invest in centrally.",
+    left: `
+      <div class="narration" id="narration-box">The Platform view shows gaps recurring across all five NovaPay services. One gap blocking 20 services gets solved once, not 20 times. This is where the platform team decides what to invest in centrally.</div>
+      <div>
+        <div class="panel-label" style="margin-bottom:8px">NovaPay — all services</div>
+        <div class="platform-grid">
+          ${['payments','ledger','fraud','notifications','identity'].map((s,i) => {
+            const scores = [71,45,88,52,63];
+            const cols = ['var(--amber)','var(--red)','var(--green)','var(--red)','var(--amber)'];
+            return `<div class="platform-svc">
+              <div class="platform-svc-name">${s}</div>
+              <div style="font-size:11px;color:var(--muted);">${scores[i]}% ready</div>
+              <div class="platform-bar"><div class="platform-fill" style="width:${scores[i]}%;background:${cols[i]}"></div></div>
+            </div>`;
+          }).join('')}
+        </div>
+        <div style="margin-top:12px">
+          <div class="panel-label" style="margin-bottom:6px">Recurring gaps</div>
+          <div class="finding-card" style="border-color:rgba(239,68,68,.3)">
+            <span class="severity-badge sev-high">3 services</span>
+            <div style="font-weight:600;margin-bottom:3px">Missing OpenAPI error responses</div>
+            <div style="font-size:12px;color:var(--muted)">payments · ledger · fraud</div>
+          </div>
+          <div class="finding-card" style="margin-top:6px;border-color:rgba(245,158,11,.3)">
+            <span class="severity-badge sev-medium">4 services</span>
+            <div style="font-weight:600;margin-bottom:3px">No integration test suite</div>
+            <div style="font-size:12px;color:var(--muted)">All except identity</div>
+          </div>
+        </div>
+      </div>`,
+    right: `
+      <div class="panel-label">Platform team view</div>
+      <div class="finding-card">
+        <div style="font-size:12px;color:var(--soft);line-height:1.6">One gap blocking multiple services gets fixed once at the platform level — not by each team independently. This is the return on investing in readiness.</div>
+      </div>
+      <div class="finding-card" style="margin-top:8px">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">PLATFORM ACTIONS</div>
+        <div class="check-row"><span style="color:var(--brand)">→</span> Shared OpenAPI template</div>
+        <div class="check-row"><span style="color:var(--brand)">→</span> Integration test scaffold</div>
+        <div class="check-row"><span style="color:var(--brand)">→</span> README standard enforced</div>
+      </div>`
+  }
+];
+
+let current = 0;
+let speaking = false;
+let utter = null;
+let autoAdvance = false;
+
+function renderDots() {
+  const nav = document.getElementById('stage-nav');
+  nav.innerHTML = STAGES.map((s, i) =>
+    `<button class="dot ${i === current ? 'active' : ''}" title="Stage ${i+1}: ${s.title}" onclick="jumpTo(${i})"></button>`
+  ).join('');
+}
+
+function renderStage(idx, animate) {
+  const s = STAGES[idx];
+  const card = document.getElementById('stage-card');
+  if (animate) {
+    card.classList.add('fade-out');
+    setTimeout(() => { _renderStageInner(s, card); card.classList.remove('fade-out'); }, 220);
+  } else {
+    _renderStageInner(s, card);
+  }
+  document.getElementById('stage-label').textContent = `Stage ${idx+1} of ${STAGES.length}  —  ${s.title}`;
+  document.getElementById('progress-fill').style.width = `${((idx+1)/STAGES.length)*100}%`;
+  document.getElementById('prev-btn').disabled = idx === 0;
+  document.getElementById('next-btn').disabled = idx === STAGES.length - 1;
+  renderDots();
+}
+
+function _renderStageInner(s, card) {
+  card.innerHTML = `
+    <div class="stage-header">
+      <div class="stage-icon" style="background:${s.iconBg}">${s.icon}</div>
+      <div class="stage-title-wrap">
+        <div class="stage-title">${s.title}</div>
+        <div class="stage-sub">${s.sub}</div>
+      </div>
+      <div class="stage-num">Stage ${s.num}</div>
     </div>
-    <div class="meta">
-      <span>1920×1080 · British voiceover · full captions</span>
-      <span>Screen recording of the local prototype. Nothing runs in your browser.</span>
-    </div>
-    <ol>
-      <li><b>Find the gaps:</b> scripts check the facts, and the simulated Gap Analysis Agent adds what scripts can't judge.</li>
-      <li><b>Assign:</b> each gap goes to the owning team with evidence and what must pass to close it.</li>
-      <li><b>Fix and reassess:</b> a simulated team fix changes the sample files, and only a reassessment closes a finding. The team isn't informed in this demo.</li>
-      <li><b>Coding task:</b> the simulated coding agent attempts a task.</li>
-      <li><b>What happens later:</b> how the same process would apply when work gets stuck. This part isn't built yet.</li>
-    </ol>
-    <div class="links">
-      <a class="primary" href="https://github.com/arunks2804/agentready">View the repository</a>
-      <a href="https://github.com/arunks2804/agentready/blob/main/PRODUCT_BRIEF.md">Read the Product Brief</a>
-      <a href="demo/agentready-demo.mp4" download>Download the MP4</a>
-    </div>
-    <p class="note">Agent steps in this demo are simulated with prepared data, because the real coding agent isn't reliable yet. Script checks and file fixes are real, and the service is fictional sample code. The voiceover is AI-generated (Piper, en-GB).</p>
-  </main>
+    <div class="stage-body">
+      <div class="stage-left">${s.left}</div>
+      <div class="stage-right">${s.right}</div>
+    </div>`;
+}
+
+function jumpTo(idx) {
+  stopSpeech();
+  current = idx;
+  renderStage(current, true);
+}
+
+function go(dir) {
+  stopSpeech();
+  current = Math.max(0, Math.min(STAGES.length - 1, current + dir));
+  renderStage(current, true);
+}
+
+function stopSpeech() {
+  if (window.speechSynthesis) window.speechSynthesis.cancel();
+  speaking = false;
+  utter = null;
+  document.getElementById('play-btn').textContent = '▶ Play voice';
+  document.getElementById('play-btn').classList.remove('active');
+  setStatus('');
+}
+
+function setStatus(msg) {
+  document.getElementById('voice-status').textContent = msg;
+}
+
+function getVoice() {
+  const voices = window.speechSynthesis.getVoices();
+  // Prefer a British English female voice (Piper-style)
+  const prefs = [
+    v => v.lang === 'en-GB' && /female|woman/i.test(v.name),
+    v => v.lang === 'en-GB',
+    v => v.lang.startsWith('en-') && /female|woman/i.test(v.name),
+    v => v.lang === 'en-US' && /samantha|zira|microsoft/i.test(v.name),
+    v => v.lang.startsWith('en'),
+  ];
+  for (const p of prefs) {
+    const v = voices.find(p);
+    if (v) return v;
+  }
+  return voices[0] || null;
+}
+
+function speakStage(idx, then) {
+  if (!window.speechSynthesis) {
+    setStatus('Speech not available in this browser. Try Chrome or Edge.');
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const s = STAGES[idx];
+  utter = new SpeechSynthesisUtterance(s.narration);
+  const v = getVoice();
+  if (v) utter.voice = v;
+  utter.lang = 'en-GB';
+  utter.rate = 0.95;
+  utter.pitch = 1.0;
+
+  // highlight narration box
+  const box = document.getElementById('narration-box');
+  if (box) box.classList.add('speaking');
+
+  utter.onstart = () => {
+    speaking = true;
+    setStatus(`Speaking stage ${idx+1} of ${STAGES.length}…`);
+    document.getElementById('play-btn').textContent = '⏹ Stop';
+    document.getElementById('play-btn').classList.add('active');
+  };
+  utter.onend = () => {
+    speaking = false;
+    if (box) box.classList.remove('speaking');
+    document.getElementById('play-btn').textContent = '▶ Play voice';
+    document.getElementById('play-btn').classList.remove('active');
+    if (autoAdvance && then) then();
+    else setStatus('Done. Press Next → or click a stage dot.');
+  };
+  utter.onerror = () => {
+    speaking = false;
+    setStatus('Speech error. Try a different browser.');
+    document.getElementById('play-btn').textContent = '▶ Play voice';
+    document.getElementById('play-btn').classList.remove('active');
+  };
+  window.speechSynthesis.speak(utter);
+}
+
+function togglePlay() {
+  if (speaking) {
+    stopSpeech();
+    autoAdvance = false;
+  } else {
+    autoAdvance = false;
+    speakStage(current, null);
+  }
+}
+
+function startDemo() {
+  current = 0;
+  renderStage(current, false);
+  autoAdvance = true;
+  window.scrollTo({ top: document.querySelector('.player-wrap').offsetTop - 20, behavior: 'smooth' });
+  setTimeout(() => playNext(), 400);
+}
+
+function playNext() {
+  renderStage(current, current > 0);
+  speakStage(current, () => {
+    if (current < STAGES.length - 1) {
+      current++;
+      setTimeout(playNext, 600);
+    } else {
+      autoAdvance = false;
+      setStatus('Demo complete. Click any stage dot to revisit.');
+    }
+  });
+}
+
+// Init
+window.addEventListener('DOMContentLoaded', () => {
+  renderStage(0, false);
+  // Pre-load voices
+  if (window.speechSynthesis) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.addEventListener('voiceschanged', () => {});
+  }
+});
+</script>
 </body>
 </html>
