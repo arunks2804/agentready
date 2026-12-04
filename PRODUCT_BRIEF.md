@@ -2,9 +2,9 @@
 
 > **One-line proposition:** Find out whether a service is ready for AI coding agents before stories are assigned to them, send each gap to the team that owns it, and prove the fix through reassessment and real coding outcomes.
 
-> **Status:** Early local prototype. This brief describes the full product. What exists today is set out in [Prototype Scope and Limitations](#10-prototype-scope-and-limitations), and the demo's limits are in [Product Demo](#product-demo).
+> **Status:** Working local prototype. Real Gap Analysis and Fix agents run against registered services. The Coding Agent runs but results are not yet reliable. What exists today is set out in [Prototype Scope and Limitations](#10-prototype-scope-and-limitations).
 
-**Contents:** [Overview](#1-product-overview) · [Demo](#product-demo) · [Problem](#2-the-problem) · [Users](#3-target-users) · [Value](#4-value-proposition) · [Capabilities](#5-product-capabilities) · [Architecture](#6-product-architecture) · [Workflows](#7-user-workflows) · [Metrics](#8-success-metrics) · [Decisions](#9-product-decisions-and-trade-offs) · [Scope](#10-prototype-scope-and-limitations)
+**Contents:** [Overview](#1-product-overview) · [Problem](#2-the-problem) · [Users](#3-target-users) · [Value](#4-value-proposition) · [Capabilities](#5-product-capabilities) · [Architecture](#6-product-architecture) · [Workflows](#7-user-workflows) · [Metrics](#8-success-metrics) · [Decisions](#9-product-decisions-and-trade-offs) · [Scope](#10-prototype-scope-and-limitations)
 
 Setup and run instructions are in [README.md](README.md).
 
@@ -23,19 +23,6 @@ As enterprises adopt AI coding agents, the challenge is not only improving the a
 | **Users** | Service-owning engineering teams, the AI coding-agent platform team, engineering managers, engineers operating coding agents |
 | **Operating model** | The platform team owns and runs AgentReady. Service teams use it for their own services |
 | **Connects to** | Code repositories, CI, service catalog, issue trackers such as Jira, and coding-agent platforms |
-
----
-
-## Product Demo
-
-[![AgentReady product demo — click to play](docs/demo/agentready-demo-preview.gif)](https://arunks2804.github.io/agentready/)
-
-**▶ [Watch the narrated demo](https://arunks2804.github.io/agentready/)** · [download the MP4](docs/demo/agentready-demo.mp4)
-
-The demo covers only the first assessment of one fictional service, Notifications Service. It is limited by what the prototype can do today:
-
-- **Simulated:** Gap Analysis Agent results, Coding Agent results, and the team's fix, which is a prepared change. The team isn't informed in the demo.
-- **Real:** the script checks, reassessment by those checks, and the file changes.
 
 ---
 
@@ -262,25 +249,27 @@ The prototype is a local proof of concept running against four fictional NovaPay
 
 | Capability | Status today |
 |---|---|
-| Service registration | **Partial.** Local paths only |
+| Service registration | **Working.** GitHub `catalog-info.yaml` URLs or local paths |
 | 17 readiness scripts across 8 dimensions | **Working** |
 | Findings with evidence, owner, status and closure rule | **Working** |
 | Reassessment with history | **Working,** started by hand |
 | Gap Analysis Agent — Groq, NVIDIA NIM, Bedrock, Ollama | **Working.** RAG + KG context pipeline prevents context overflow |
+| Live agent trace streaming | **Working.** Step-by-step tool calls stream in real time during runs |
 | RAG (retrieval-augmented generation) | **Working.** SQLite FTS5, BM25 ranking, 60-line chunks |
 | Knowledge Graph reranker | **Working.** AST-parsed relationships boost relevant chunks |
 | Context summariser | **Working.** Compresses agent history to stay within model limits |
 | Fix Agent | **Working.** Reads evidence files, writes targeted fixes, returns diffs |
-| Eval runner (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 NovaPay services |
-| Adaptive model router | **Partial.** Weighted scoring (pass rate 50%, speed 30%, cost 20%); weights configurable |
+| Run history and eval metrics (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 NovaPay services |
+| Adaptive model router | **Working.** Cross-provider routing across NVIDIA + Groq; picks best model per task type automatically |
 | Token tracking and simulated cost | **Working.** Per-run token counts and $/run estimate |
 | Metrics endpoint | **Working.** `/api/metrics` — latency, tokens, cost, gap and coding stats |
 | Deduplication | **Working** |
 | Coding Agent | **Built, not reliable** |
 | Independent measurement of coding results | **Working** |
 | Simulation mode | **Working,** and labelled on screen |
-| Keychain-based API key management | **Working.** NVIDIA and Groq keys read from macOS Keychain |
-| Jira integration | **Partial.** Read-only story listing and service linking |
+| In-app API key management | **Working.** Paste fields in Settings for NVIDIA, Groq, and LangSmith; saves to macOS Keychain, Windows Credential Manager, or `.env` fallback |
+| LangSmith observability | **Working.** Optional; traces every agent run with tool calls, LLM inputs/outputs, and token usage |
+| Jira integration | **Partial.** Full write API (Epics, Stories, Subtasks, comments, status transitions); project key configurable per team |
 | Team notification | **Not built.** Teams must open the app |
 | Automatic fix detection and reassessment | **Not built** |
 | Failure intake from Jira | **Not built** |
