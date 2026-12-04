@@ -203,7 +203,7 @@ PROVIDERS: dict[str, dict] = {
         "base_url": "https://api.groq.com/openai/v1",
         "needs_key": True,
         "models": [
-            {"name": "openai/gpt-oss-120b", "label": "GPT OSS 120B — capable, free", "usable": True},
+            {"name": "openai/gpt-oss-120b", "label": "GPT OSS 120B — Groq truncates large tool calls", "usable": False},
             {"name": "openai/gpt-oss-20b", "label": "GPT OSS 20B — fast, free", "usable": True},
             {"name": "qwen/qwen3.8-27b", "label": "Qwen 3.8 27B — non-standard tool calls", "usable": False},
             {"name": "llama-3.3-70b-versatile", "label": "Llama 3.3 70B — not available on Groq", "usable": False},

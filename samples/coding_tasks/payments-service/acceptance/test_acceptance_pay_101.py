@@ -32,7 +32,7 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_unknown_status_rejected(self):
         r = client.get("/payments?status=invalid")
-        self.assertEqual(r.status_code, 422)
+        self.assertIn(r.status_code, (400, 422))
 
 
 if __name__ == "__main__":

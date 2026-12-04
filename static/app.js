@@ -251,7 +251,6 @@ async function renderReadiness() {
         : `<button id="assess" ${active ? "disabled" : ""}>Assess Readiness</button>`}
       </div></div>
     <div class="error" id="action-error" role="alert"></div>
-    ${runningBanner(active)}
     <section class="card" style="margin-bottom:16px"><dl class="facts">
       <div><dt>Owner</dt><dd>${esc(s.team)}</dd></div>
       <div><dt>Repository</dt><dd>${s.kind === "sample" ? `samples/repos/${esc(s.id)}` : s.github_url ? `<a href="${esc(s.github_url)}" target="_blank" rel="noopener">${esc(s.github_url.replace("https://github.com/", ""))}</a>` : esc(s.path)}</dd></div>
@@ -302,8 +301,8 @@ async function renderReadiness() {
   document.getElementById("run-gap")?.addEventListener("click", async () => {
     try { await startAgent("gap"); renderReadiness(); } catch (error) { showError(error); }
   });
-  watch(active, renderReadiness);
 }
+
 
 async function renderFindings() {
   const s = await api(`/services/${encodeURIComponent(current)}`);
@@ -344,7 +343,6 @@ async function renderFindings() {
         ${hasOpenAgent && !active ? `<button class="ghost" id="run-fix">Run Fix Agent</button>` : ""}
         <a href="#/"><button tabindex="-1">${assessed ? "Reassess" : "Go to Readiness"}</button></a>
       </div></div>
-    ${runningBanner(active)}
     ${!assessed ? `<section class="card"><h2>No assessment yet</h2>
       <p class="muted">Run an assessment on the Readiness page first. The Gap Analysis Agent will surface findings here once it has run.</p>
       <div style="margin-top:12px"><a href="#/"><button>Go to Readiness</button></a></div></section>` :
@@ -357,7 +355,6 @@ async function renderFindings() {
     try { await startAgent("fix"); renderFindings(); } catch (error) { showError(error); }
   });
   bindFixes(renderFindings);
-  watch(active, renderFindings);
   loadJiraStatuses(s.findings);
 }
 
@@ -405,7 +402,6 @@ async function renderCoding() {
     <div class="error" id="action-error" role="alert"></div>
     ${!simulated && !status.connected ? `<div class="callout">Ollama is not reachable. ${esc(status.error)}</div>` : ""}
     ${task ? "" : `<div class="callout">This service has no coding task.</div>`}
-    ${runningBanner(active)}
     ${task ? `<section class="split">
       <div class="card"><div class="muted">Task</div><h2>${esc(task.id)}: ${esc(task.title)}</h2><p style="margin-top:6px">${esc(task.description)}</p></div>
       <div class="card"><div class="muted">Outcome</div>${codingSummary(run)}</div>
@@ -421,7 +417,6 @@ async function renderCoding() {
   });
   launch("validate", "coding");
   launch("diagnose", "diagnose", run?.id);
-  watch(active, renderCoding);
 }
 
 function copyButton(cmd) {
