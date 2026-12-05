@@ -160,7 +160,8 @@ def _run(service, kind, run_id, settings, source, runners):
     totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
     tracer = langsmith_tracer.Tracer(
         name=f"{kind} — {service['name']}",
-        inputs={"service": service["name"], "team": service.get("team", ""), "kind": kind, "run_id": run_id},
+        inputs={"service": service["name"], "team": service.get("team", ""), "kind": kind,
+                "run_id": run_id, "model": model},
     )
 
     def record(entry):
@@ -191,6 +192,8 @@ def _run(service, kind, run_id, settings, source, runners):
                 if er.ground_truth:
                     store.save_eval_scores(run_id, er.precision, er.recall, er.f1,
                                            len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
+                    tracer.log_eval(er.precision, er.recall, er.f1,
+                                    len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
             if model:
                 store.upsert_model_registry(model, kind, prompt_hash)
         except Exception:

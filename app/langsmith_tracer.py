@@ -79,6 +79,27 @@ class Tracer:
         except Exception:
             pass
 
+    def log_eval(self, precision: float, recall: float, f1: float,
+                 tp: int, fp: int, fn: int, gt_count: int) -> None:
+        """Patch the finished run with eval scores (called after finish())."""
+        if not self._client or not self._run_id:
+            return
+        try:
+            self._client.update_run(
+                self._run_id,
+                outputs={
+                    "eval_precision": precision,
+                    "eval_recall": recall,
+                    "eval_f1": f1,
+                    "eval_tp": tp,
+                    "eval_fp": fp,
+                    "eval_fn": fn,
+                    "eval_gt_count": gt_count,
+                },
+            )
+        except Exception:
+            pass
+
     def finish(self, status: str, totals: dict, error: str | None = None) -> str | None:
         """Finalise the trace and return a shareable URL, or None on failure."""
         if not self._client or not self._run_id:
