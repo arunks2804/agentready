@@ -161,7 +161,7 @@ def _run(service, kind, run_id, settings, source, runners):
     tracer = langsmith_tracer.Tracer(
         name=f"{kind} — {service['name']}",
         inputs={"service": service["name"], "team": service.get("team", ""), "kind": kind,
-                "run_id": run_id, "model": model},
+                "run_id": run_id},
     )
 
     def record(entry):
@@ -174,7 +174,7 @@ def _run(service, kind, run_id, settings, source, runners):
         status, result = runners[kind](service, run_id, settings, source, record, totals)
         model = (store.get_agent_run(run_id) or {}).get("model") or ""
         cost = llm.simulated_cost(model, totals["prompt_tokens"], totals["completion_tokens"])
-        trace_url = tracer.finish(status, totals)
+        trace_url = tracer.finish(status, {**totals, "model": model})
         store.finish_agent_run(run_id, status, result,
                                prompt_tokens=totals["prompt_tokens"],
                                completion_tokens=totals["completion_tokens"],

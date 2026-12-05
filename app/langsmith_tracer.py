@@ -109,6 +109,7 @@ class Tracer:
                 self._run_id,
                 outputs={
                     "status": status,
+                    "model": totals.get("model", ""),
                     "prompt_tokens": totals.get("prompt_tokens", 0),
                     "completion_tokens": totals.get("completion_tokens", 0),
                 },

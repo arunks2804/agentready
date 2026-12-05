@@ -1,0 +1,51 @@
+{
+  "gap": {
+    "trace": [
+      {
+        "tool": "read_file",
+        "args": {"path": "README.md"},
+        "result": "Simulated: read README.md — stack lists PostgreSQL via SQLAlchemy and Stripe for card processing."
+      },
+      {
+        "tool": "read_file",
+        "args": {"path": "src/main.py"},
+        "result": "Simulated: read src/main.py — payment store is a plain Python dict: `_payments: dict = {}`. No SQLAlchemy imports. No Stripe imports."
+      },
+      {
+        "tool": "read_file",
+        "args": {"path": "openapi.yaml"},
+        "result": "Simulated: read openapi.yaml — POST /payments, GET /payments/{id}, POST /payments/{id}/refund."
+      },
+      {
+        "tool": "read_file",
+        "args": {"path": "tests/test_payments.py"},
+        "result": "Simulated: read tests — all tests use the in-memory store directly, no DB fixtures, no Stripe mocking."
+      },
+      {
+        "tool": "submit_report",
+        "result": "Simulated: one high-severity finding — README describes infrastructure that does not exist in the code."
+      }
+    ],
+    "findings": [
+      {
+        "title": "README documents Stripe and PostgreSQL; code uses in-memory dictionary",
+        "dimension": "code_understanding",
+        "severity": "high",
+        "certainty": "confirmed",
+        "explanation": "The README.md Stack section states the service uses 'PostgreSQL (via SQLAlchemy)' and 'Stripe for card processing'. The environment variable table lists DATABASE_URL and STRIPE_SECRET_KEY as required. The actual source code in src/main.py stores all payments in a plain Python dictionary (`_payments: dict = {}`). There are no SQLAlchemy imports, no Stripe imports, and no database connection code anywhere in the repository. A coding agent following this README will generate ORM models, database migrations, and a Stripe client for infrastructure that does not exist.",
+        "recommendation": "Rewrite the README Stack section to accurately describe the current in-memory implementation. Remove the DATABASE_URL and STRIPE_SECRET_KEY environment variable entries. Add a note that persistence is in-memory and payments are lost on restart.",
+        "evidence": [
+          {
+            "file": "README.md",
+            "quote": "PostgreSQL (via SQLAlchemy)\n- Stripe for card processing",
+            "ref": "README.md"
+          },
+          {
+            "file": "src/main.py",
+            "quote": "_payments: dict = {}"
+          }
+        ]
+      }
+    ]
+  }
+}

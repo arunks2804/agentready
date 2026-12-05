@@ -1,0 +1,6 @@
+{
+  "title": "Correct README stack documentation",
+  "description": "Remove Stripe and PostgreSQL references that contradict the in-memory implementation.",
+  "check_id": null,
+  "cites": ["README.md"]
+}
