@@ -14,6 +14,8 @@ from .traces import classify
 
 ROOT = Path(__file__).resolve().parent.parent
 SAMPLES = ROOT / "samples"
+
+REGISTRY_WINDOW = 50  # only the last N completed/failed runs drive the posterior
 VAR = Path(os.environ.get("AGENTREADY_VAR", ROOT / "var"))
 DB_PATH = VAR / "agentready.db"
 WORKSPACES = VAR / "workspaces"
@@ -541,8 +543,9 @@ def upsert_model_registry(model, agent_type, prompt_hash):
     """Recompute aggregated registry row from all completed runs for this (model, agent_type, prompt_hash)."""
     with connect() as conn:
         rows = _rows(conn,
-            "SELECT * FROM agent_runs WHERE model=? AND kind=? AND system_prompt_hash=? AND status IN ('completed','failed')",
-            model, agent_type, prompt_hash,
+            "SELECT * FROM agent_runs WHERE model=? AND kind=? AND system_prompt_hash=?"
+            " AND status IN ('completed','failed') ORDER BY id DESC LIMIT ?",
+            model, agent_type, prompt_hash, REGISTRY_WINDOW,
         )
         if not rows:
             return

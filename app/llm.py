@@ -165,17 +165,25 @@ def route_model(settings: dict, task: str) -> str:
         pass  # registry unavailable — fall back to greedy below
 
     if registry or any(True for m in pool if m in registry):
-        # Thompson Sampling: draw one sample per model, pick highest
+        # Thompson Sampling: draw one sample per model, pick highest.
+        # Uses avg_f1 as the continuous quality signal when available;
+        # falls back to binary success/failure when no eval scores exist.
         def _thompson_sample(model: str) -> float:
             row = registry.get(model)
             if row:
-                successes = max(0, (row["run_count"] or 0) - (row["failure_count"] or 0))
-                failures = row["failure_count"] or 0
+                run_count = row["run_count"] or 0
+                avg_f1 = row.get("avg_f1")
+                if avg_f1 is not None and run_count > 0:
+                    effective_successes = avg_f1 * run_count
+                    effective_failures  = run_count - effective_successes
+                else:
+                    effective_successes = max(0, run_count - (row["failure_count"] or 0))
+                    effective_failures  = row["failure_count"] or 0
             else:
-                successes = 0
-                failures = 0
-            alpha = successes + 1  # prior: start at Beta(1,1) for unseen models
-            beta  = failures  + 1
+                effective_successes = 0
+                effective_failures  = 0
+            alpha = effective_successes + 1  # Beta(1,1) flat prior for unseen models
+            beta  = effective_failures  + 1
             return random.betavariate(alpha, beta)
 
         return max(pool, key=_thompson_sample)

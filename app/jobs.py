@@ -196,11 +196,15 @@ def _run(service, kind, run_id, settings, source, runners):
         except Exception:
             pass  # registry/eval scoring is best-effort; never crash a run
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
-        tracer.finish("error", totals, error=str(error))
-        store.finish_agent_run(run_id, "error", error=str(error), system_prompt_hash=prompt_hash)
+        err_str = str(error)
+        tracer.finish("error", totals, error=err_str)
+        store.finish_agent_run(run_id, "error", error=err_str, system_prompt_hash=prompt_hash)
         try:
             model = (store.get_agent_run(run_id) or {}).get("model") or ""
-            if model:
+            is_infra_error = any(s in err_str.lower() for s in
+                                 ("rate limit", "429", "timed out", "read operation timed out",
+                                  "daily request limit", "credits exhausted"))
+            if model and not is_infra_error:
                 store.upsert_model_registry(model, kind, prompt_hash)
         except Exception:
             pass
@@ -211,7 +215,10 @@ def _run(service, kind, run_id, settings, source, runners):
         store.finish_agent_run(run_id, "error", error=msg, system_prompt_hash=prompt_hash)
         try:
             model = (store.get_agent_run(run_id) or {}).get("model") or ""
-            if model:
+            is_infra_error = any(s in msg.lower() for s in
+                                 ("rate limit", "429", "timed out", "read operation timed out",
+                                  "daily request limit", "credits exhausted"))
+            if model and not is_infra_error:
                 store.upsert_model_registry(model, kind, prompt_hash)
         except Exception:
             pass
