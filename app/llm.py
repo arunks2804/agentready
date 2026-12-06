@@ -165,10 +165,22 @@ def route_model(settings: dict, task: str) -> str:
         pass  # registry unavailable — fall back to greedy below
 
     if registry or any(True for m in pool if m in registry):
-        # Thompson Sampling: draw one sample per model, pick highest.
-        # Uses avg_f1 as the continuous quality signal when available;
-        # falls back to binary success/failure when no eval scores exist.
-        def _thompson_sample(model: str) -> float:
+        # Multi-objective Thompson Sampling:
+        #   score = quality_sample * cost_factor^COST_W * speed_factor^LATENCY_W
+        #
+        # quality_sample — Beta(successes+1, failures+1) draw; unseen models start
+        #   at Beta(1,1) so they get explored early and compete on evidence once seen.
+        # cost_factor    — min_cost_in_pool / model_cost; cheapest model gets 1.0.
+        #   Source: registry avg_cost_usd (measured), MODEL_PRICE proxy otherwise.
+        # speed_factor   — min_duration_in_pool / model_duration; fastest gets 1.0.
+        #   Source: registry avg_duration_s (measured), MODEL_PROFILE speed otherwise.
+        # Exponents keep quality dominant while still routing away from models that
+        # are consistently slow or expensive once their track record is established.
+        COST_W    = 0.30
+        LATENCY_W = 0.20
+        _PROXY_TOKENS = (1500, 500)  # (input, output) token proxy for cost fallback
+
+        def _quality_sample(model: str) -> float:
             row = registry.get(model)
             if row:
                 run_count = row["run_count"] or 0
@@ -186,7 +198,35 @@ def route_model(settings: dict, task: str) -> str:
             beta  = effective_failures  + 1
             return random.betavariate(alpha, beta)
 
-        return max(pool, key=_thompson_sample)
+        def _cost_estimate(model: str) -> float:
+            row = registry.get(model)
+            if row and row.get("avg_cost_usd") is not None:
+                return max(row["avg_cost_usd"], 1e-9)
+            prices = MODEL_PRICE.get(model, {"input": 0.50, "output": 1.50})
+            inp, out = _PROXY_TOKENS
+            return max((inp * prices["input"] + out * prices["output"]) / 1_000_000, 1e-9)
+
+        def _throughput_estimate(model: str) -> float:
+            # Tokens/second: separates model hardware speed from output verbosity.
+            # Measured avg_throughput_tps preferred; fall back to MODEL_PROFILE speed
+            # (speed=3→~75 t/s proxy, speed=2→~50, speed=1→~25) for unseen models.
+            row = registry.get(model)
+            if row and row.get("avg_throughput_tps") is not None:
+                return max(row["avg_throughput_tps"], 0.1)
+            speed = MODEL_PROFILE.get(model, {}).get("speed", 2)
+            return speed * 25.0  # rough proxy: 25 t/s per speed point
+
+        cost_estimates = {m: _cost_estimate(m)       for m in pool}
+        tps_estimates  = {m: _throughput_estimate(m) for m in pool}
+        min_cost   = min(cost_estimates.values())
+        max_tps    = max(tps_estimates.values())  # higher t/s is better → normalize to best
+
+        def _routing_score(model: str) -> float:
+            cost_factor  = (min_cost              / cost_estimates[model]) ** COST_W
+            speed_factor = (tps_estimates[model]  / max_tps)              ** LATENCY_W
+            return _quality_sample(model) * cost_factor * speed_factor
+
+        return max(pool, key=_routing_score)
 
     # Fallback: static greedy (no registry data yet — first ever run)
     dim = "reasoning" if task == "gap" else "coding"

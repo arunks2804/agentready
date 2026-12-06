@@ -108,8 +108,11 @@ CREATE TABLE IF NOT EXISTS model_registry (
   avg_f1 REAL,
   avg_hallucination_rate REAL,
   avg_cost_usd REAL,
+  avg_input_tokens REAL,
+  avg_output_tokens REAL,
   avg_steps REAL,
   avg_duration_s REAL,
+  avg_throughput_tps REAL,
   p50_latency_ms REAL,
   p95_latency_ms REAL,
   updated_at TEXT NOT NULL,
@@ -160,6 +163,14 @@ def init_db():
                 else:
                     tbl = "findings"
                 conn.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {defn}")
+            except Exception:
+                pass  # column already exists
+        # Migrate model_registry to add token and throughput columns.
+        for col, defn in [("avg_input_tokens", "REAL"),
+                          ("avg_output_tokens", "REAL"),
+                          ("avg_throughput_tps", "REAL")]:
+            try:
+                conn.execute(f"ALTER TABLE model_registry ADD COLUMN {col} {defn}")
             except Exception:
                 pass  # column already exists
         # A run cannot survive a restart, so it is reported as interrupted rather than left spinning.
@@ -566,6 +577,8 @@ def upsert_model_registry(model, agent_type, prompt_hash):
         avg_hallucination_rate = sum(hall_rates) / len(hall_rates) if hall_rates else None
 
         avg_cost_usd = _avg("cost_usd")
+        avg_input_tokens  = _avg("prompt_tokens")
+        avg_output_tokens = _avg("completion_tokens")
 
         step_counts = []
         durations = []
@@ -587,6 +600,11 @@ def upsert_model_registry(model, agent_type, prompt_hash):
 
         avg_steps = sum(step_counts) / len(step_counts) if step_counts else None
         avg_duration_s = sum(durations) / len(durations) if durations else None
+        # Throughput in tokens/s separates model hardware speed from output verbosity.
+        # A model that writes 2× more tokens but generates them at the same t/s has the
+        # same throughput; penalising it on wall time would conflate verbosity with speed.
+        avg_throughput_tps = (avg_output_tokens / avg_duration_s
+                              if avg_output_tokens and avg_duration_s else None)
         all_step_ms.sort()
         p50 = all_step_ms[int(len(all_step_ms) * 0.50)] if all_step_ms else None
         p95 = all_step_ms[int(len(all_step_ms) * 0.95)] if all_step_ms else None
@@ -595,18 +613,24 @@ def upsert_model_registry(model, agent_type, prompt_hash):
             INSERT INTO model_registry
               (model, agent_type, prompt_hash, run_count, failure_count,
                avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
-               avg_cost_usd, avg_steps, avg_duration_s, p50_latency_ms, p95_latency_ms, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               avg_cost_usd, avg_input_tokens, avg_output_tokens,
+               avg_steps, avg_duration_s, avg_throughput_tps,
+               p50_latency_ms, p95_latency_ms, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(model, agent_type, prompt_hash) DO UPDATE SET
               run_count=excluded.run_count, failure_count=excluded.failure_count,
               avg_precision=excluded.avg_precision, avg_recall=excluded.avg_recall, avg_f1=excluded.avg_f1,
               avg_hallucination_rate=excluded.avg_hallucination_rate, avg_cost_usd=excluded.avg_cost_usd,
+              avg_input_tokens=excluded.avg_input_tokens, avg_output_tokens=excluded.avg_output_tokens,
               avg_steps=excluded.avg_steps, avg_duration_s=excluded.avg_duration_s,
+              avg_throughput_tps=excluded.avg_throughput_tps,
               p50_latency_ms=excluded.p50_latency_ms, p95_latency_ms=excluded.p95_latency_ms,
               updated_at=excluded.updated_at
         """, (model, agent_type, prompt_hash, run_count, failure_count,
               avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
-              avg_cost_usd, avg_steps, avg_duration_s, p50, p95, now()))
+              avg_cost_usd, avg_input_tokens, avg_output_tokens,
+              avg_steps, avg_duration_s, avg_throughput_tps,
+              p50, p95, now()))
 
 
 def list_model_registry():
