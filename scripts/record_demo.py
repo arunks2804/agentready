@@ -354,18 +354,20 @@ def run(args) -> Path | None:
             '<div class="kicker">The Proposition</div>'
             '<h2>Make every service agent-ready — and keep it that way</h2>'
             '<ul>'
-            '<li><b>Reads Nova\'s service catalog</b> from Backstage — knows every service and its owner</li>'
-            '<li><b>Finds every gap</b> — script checks for facts, AI agent for deeper reasoning</li>'
+            '<li><b>Reads Nova\'s service catalog</b> from Backstage — every service, its owner, and its maturity</li>'
+            '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the code for semantic gaps</li>'
             '<li><b>Files a Jira story</b> for every gap automatically — nothing falls through the cracks</li>'
-            '<li><b>Routes to the best model</b> using Thompson Sampling — learns from every run</li>'
-            '<li><b>Closes gaps only after reassessment confirms</b> the fix actually worked</li>'
+            '<li><b>Routes to the best LLM via Thompson Sampling</b> — learns which model performs best per task</li>'
+            '<li><b>Applies fixes via a coding agent</b> — reads the gaps, edits files, commits the change</li>'
+            '<li><b>Closes gaps only after reassessment confirms</b> the fix actually held</li>'
             '</ul>'
         )
         with Scene(d, "The proposition is simple: make every service agent-ready, and keep it that way. "
                       "AgentReady reads from Backstage, so it always knows who owns each service. "
-                      "It finds gaps using both deterministic script checks and a live AI agent. "
-                      "Every gap becomes a Jira story — automatically, with the evidence the team needs to fix it. "
-                      "The routing engine picks the best model for each run, and gets smarter over time. "
+                      "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the actual code for semantic gaps. "
+                      "Every gap becomes a Jira story automatically. "
+                      "The routing engine uses Thompson Sampling to pick the best LLM for each task and learns from every run. "
+                      "A coding agent then applies the fixes — reading the gaps, editing files, committing the change. "
                       "And a gap only closes when an independent reassessment confirms the fix held.", pad=0.8):
             pass
         d.slide(None)
@@ -401,10 +403,32 @@ def run(args) -> Path | None:
         page.goto(BACKSTAGE)
         page.wait_for_load_state("networkidle", timeout=15_000)
         d.install()
-        with Scene(d, "Here is the Backstage catalog — the Nova Developer Portal. We can see Nova's services. "
-                      "Let's find the payments service.", pad=0.8):
-            page.wait_for_timeout(2000)
-            # Scroll to show component list
+
+        # Click through the guest login dialog if present
+        try:
+            enter_btn = page.locator("button:has-text('Enter'), a:has-text('Enter'), [data-testid='enter-guest']").first
+            enter_btn.wait_for(timeout=5_000)
+            with Scene(d, "Here is the Nova Developer Portal — Backstage. We'll enter as a guest to browse the service catalog.", pad=0.8):
+                page.wait_for_timeout(1000)
+                d.click(enter_btn, settle=600)
+                page.wait_for_load_state("networkidle", timeout=10_000)
+        except Exception:
+            pass  # already past the login dialog
+
+        d.install()
+
+        # Show the catalog list — navigate to /catalog if not already there
+        try:
+            page.goto(f"{BACKSTAGE}/catalog", timeout=10_000)
+            page.wait_for_load_state("networkidle", timeout=10_000)
+            d.install()
+        except Exception:
+            pass
+
+        with Scene(d, "The Nova Developer Portal catalogs all seven platform services. "
+                      "Each has a catalog entry with the owner, tier, and AgentReady annotations. "
+                      "Let's look at the payments service.", pad=1.2):
+            page.wait_for_timeout(1500)
             try:
                 page.locator("text=payments-service").first.scroll_into_view_if_needed()
             except Exception:
