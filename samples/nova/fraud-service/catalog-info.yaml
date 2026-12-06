@@ -1,0 +1,24 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: fraud-service
+  description: Real-time risk scoring for Nova transactions
+  annotations:
+    agentready.io/service-id: fraud-service
+    agentready.io/coding-agent-tier: "2"
+    agentready.io/jira-project: AG
+    agentready.io/jira-label: service:fraud-service
+  tags:
+    - fraud
+    - risk
+    - python
+    - tier-2
+spec:
+  type: service
+  lifecycle: production
+  owner: team-risk
+  system: nova-risk
+  dependsOn:
+    - component:payments-service
+  providesApis:
+    - fraud-api

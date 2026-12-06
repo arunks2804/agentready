@@ -300,7 +300,7 @@ def seed():
     WORKSPACES.mkdir(parents=True, exist_ok=True)
     for service_id, team in SAMPLE_TEAMS.items():
         target = WORKSPACES / service_id
-        src = SAMPLES / "novapay" / service_id
+        src = SAMPLES / "nova" / service_id
         if src.is_dir():
             shutil.copytree(src, target)
         else:
@@ -308,8 +308,8 @@ def seed():
         display_name = service_id.replace("-", " ").title()
         register_service(service_id, display_name, team, target, "sample",
                          assess_now=service_id != PRIMARY_SERVICE)
-    novapay_traces = SAMPLES / "novapay" / "traces"
-    trace_dir = novapay_traces if novapay_traces.is_dir() else SAMPLES / "traces"
+    nova_traces = SAMPLES / "nova" / "traces"
+    trace_dir = nova_traces if nova_traces.is_dir() else SAMPLES / "traces"
     for path in sorted(trace_dir.glob("*.json")):
         try:
             ingest_trace(json.loads(path.read_text(encoding="utf-8")))

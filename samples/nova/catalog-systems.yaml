@@ -1,0 +1,74 @@
+---
+# Nova top-level domain
+apiVersion: backstage.io/v1alpha1
+kind: Domain
+metadata:
+  name: nova
+  description: Nova financial platform — payments, treasury, identity, risk, and finance
+spec:
+  owner: team-platform
+---
+# Payments — core payment processing, settlement, FX
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: nova-payments
+  description: Payment initiation, settlement, and FX conversion
+  tags:
+    - payments
+    - fintech
+spec:
+  owner: team-payments
+  domain: nova
+---
+# Treasury — liquidity management and funding
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: nova-treasury
+  description: Intraday liquidity, cash pooling, and funding positions
+  tags:
+    - treasury
+    - fintech
+spec:
+  owner: team-treasury
+  domain: nova
+---
+# Identity — authentication and KYC
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: nova-identity
+  description: User authentication and KYC verification
+  tags:
+    - identity
+    - auth
+spec:
+  owner: team-identity
+  domain: nova
+---
+# Risk — fraud detection and risk scoring
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: nova-risk
+  description: Real-time transaction risk scoring and fraud prevention
+  tags:
+    - fraud
+    - risk
+spec:
+  owner: team-risk
+  domain: nova
+---
+# Finance — ledger and accounting
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: nova-finance
+  description: Double-entry ledger, reconciliation, and financial records
+  tags:
+    - ledger
+    - finance
+spec:
+  owner: team-finance
+  domain: nova
