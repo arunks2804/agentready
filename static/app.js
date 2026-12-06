@@ -641,6 +641,8 @@ function fmtF1(v) { return v == null ? "—" : v.toFixed(3); }
 function fmtDur(s) { return s == null ? "—" : s < 60 ? s + "s" : Math.round(s / 60) + "m " + Math.round(s % 60) + "s"; }
 function fmtDate(iso) { if (!iso) return "—"; const d = new Date(iso); return d.toLocaleDateString() + " " + d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); }
 function modelChip(m) { return m ? `<span class="chip">${esc(m.split(":")[0].split("/").pop())}</span>` : "—"; }
+// config_hash stored as system_prompt_hash — last 6 chars shown as version label.
+function versionChip(hash) { return hash ? `<span class="chip" style="font-family:monospace;font-size:0.75em;opacity:0.8" title="Config version: system prompt + inference params + provider">v·${esc(hash.slice(-6))}</span>` : ""; }
 
 function metricCell(val, good, bad) {
   const pct = val == null ? null : Math.round(val * 100);
@@ -656,22 +658,25 @@ async function renderEvals() {
     if (!rows.length) return `<p class="muted">No gap agent runs yet.</p>`;
     return `<div class="table-wrap"><table>
       <thead><tr>
-        <th>Date</th><th>Service</th><th>Model</th>
+        <th>Date</th><th>Service</th><th>Model</th><th>Version</th>
         <th class="num" title="Ground truth gaps available">GT</th>
         <th class="num" title="Agent findings created">Found</th>
         <th class="num" title="True positives — matched ground truth">TP</th>
         <th class="num" title="False positives — hallucinated">FP</th>
         <th class="num" title="False negatives — missed">FN</th>
         <th class="num">Recall</th><th class="num">Precision</th><th class="num">F1</th>
-        <th>Status</th><th>Cost</th><th>Trace</th>
+        <th>Status</th><th>Cost</th><th class="num">Duration</th><th class="num" title="Output tokens per second">t/s</th><th>Trace</th>
       </tr></thead>
       <tbody>${rows.map(r => {
         const hasGT = r.eval_gt_count != null;
         const s = r.result_summary || {};
+        const dur = r.duration_s ?? (r.started_at && r.finished_at ? (new Date(r.finished_at) - new Date(r.started_at)) / 1000 : null);
+        const tps = (r.completion_tokens && dur) ? (r.completion_tokens / dur).toFixed(1) : "—";
         return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
           <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
+          <td>${versionChip(r.system_prompt_hash)}</td>
           <td class="num">${hasGT ? r.eval_gt_count : "<span class='muted'>n/a</span>"}</td>
           <td class="num">${fmtNum(s.findings_created)}</td>
           <td class="num">${hasGT ? fmtNum(r.eval_tp) : "—"}</td>
@@ -682,6 +687,8 @@ async function renderEvals() {
           <td class="num" style="font-weight:600">${hasGT ? fmtF1(r.eval_f1) : "—"}</td>
           <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip bad">${esc(r.status)}</span>`}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
+          <td class="num">${fmtDur(dur)}</td>
+          <td class="num">${tps}</td>
           <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
         </tr>`;
       }).join("")}</tbody></table></div>
@@ -780,7 +787,18 @@ async function renderEvals() {
       const run = svc.agent_runs.find(r => String(r.id) === tr.dataset.runId);
       const expand = document.createElement("tr");
       expand.className = "trace-expand";
+      const dur = run?.duration_s ?? (run?.started_at && run?.finished_at ? (new Date(run.finished_at) - new Date(run.started_at)) / 1000 : null);
+      const tps = (run?.completion_tokens && dur) ? (run.completion_tokens / dur).toFixed(1) : null;
+      const metricsStrip = `<div style="display:flex;gap:20px;flex-wrap:wrap;padding:8px 0 12px;font-size:0.85em;color:var(--muted)">
+        ${run?.system_prompt_hash ? `<span title="Config version: system prompt + inference params + provider"><b>version</b> <code style="font-size:0.9em">${esc(run.system_prompt_hash)}</code></span>` : ""}
+        ${dur != null ? `<span><b>duration</b> ${fmtDur(dur)}</span>` : ""}
+        ${tps ? `<span><b>t/s</b> ${tps}</span>` : ""}
+        ${run?.prompt_tokens ? `<span><b>prompt tokens</b> ${run.prompt_tokens.toLocaleString()}</span>` : ""}
+        ${run?.completion_tokens ? `<span><b>completion tokens</b> ${run.completion_tokens.toLocaleString()}</span>` : ""}
+        ${run?.cost_usd ? `<span><b>cost</b> $${run.cost_usd.toFixed(4)}</span>` : ""}
+      </div>`;
       expand.innerHTML = `<td colspan="20" style="padding:0 16px 12px;background:var(--surface)"><div style="border-left:3px solid var(--accent);padding-left:12px">
+        ${metricsStrip}
         ${run?.trace?.length ? traceList(run.trace) : "<p class='muted' style='padding:8px 0'>No trace recorded.</p>"}
       </div></td>`;
       tr.after(expand);

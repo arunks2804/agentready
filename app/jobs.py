@@ -14,12 +14,34 @@ from .fix_agent import FIX_SYSTEM
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
+# System-prompt-only hashes (used as fallback / base component).
 PROMPT_HASHES = {
     "gap":     _prompt_hash(GAP_SYSTEM),
     "recheck": _prompt_hash(GAP_SYSTEM),
     "fix":     _prompt_hash(FIX_SYSTEM),
     "coding":  _prompt_hash(CODING_SYSTEM),
 }
+
+
+def config_hash(kind: str, settings: dict) -> str:
+    """Fingerprint the full agent configuration.
+
+    A "model" in AgentReady is an LLM plus its complete configuration:
+    system prompt, inference parameters, and provider endpoint.  Two runs
+    that differ on any of these dimensions are treated as distinct agents
+    and build separate performance histories in the registry.
+    """
+    import json as _json
+    cfg = {
+        "prompt_hash": PROMPT_HASHES.get(kind, "unknown"),
+        "temperature": 0.1,                              # hardcoded in llm.py
+        "num_predict": settings.get("num_predict", 1500),
+        "num_ctx":     settings.get("num_ctx", 12288),
+        "think":       settings.get("think"),            # None / True / False
+        "provider":    settings.get("provider", "ollama"),
+    }
+    blob = _json.dumps(cfg, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 ANALYSIS_REPLY_TOKENS = 5000
 
@@ -169,7 +191,7 @@ def _run(service, kind, run_id, settings, source, runners):
         store.save_trace(run_id, trace)
         tracer.step(entry)
 
-    prompt_hash = PROMPT_HASHES.get(kind, "unknown")
+    cfg_hash = config_hash(kind, settings)
     try:
         status, result = runners[kind](service, run_id, settings, source, record, totals)
         model = (store.get_agent_run(run_id) or {}).get("model") or ""
@@ -180,7 +202,7 @@ def _run(service, kind, run_id, settings, source, runners):
                                completion_tokens=totals["completion_tokens"],
                                cost_usd=cost,
                                trace_url=trace_url,
-                               system_prompt_hash=prompt_hash)
+                               system_prompt_hash=cfg_hash)
         try:
             if kind == "gap" and totals.get("citation_attempts") is not None:
                 store.save_hallucination_stats(run_id,
@@ -195,20 +217,20 @@ def _run(service, kind, run_id, settings, source, runners):
                     tracer.log_eval(er.precision, er.recall, er.f1,
                                     len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
             if model:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass  # registry/eval scoring is best-effort; never crash a run
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
         err_str = str(error)
         tracer.finish("error", totals, error=err_str)
-        store.finish_agent_run(run_id, "error", error=err_str, system_prompt_hash=prompt_hash)
+        store.finish_agent_run(run_id, "error", error=err_str, system_prompt_hash=cfg_hash)
         try:
             model = (store.get_agent_run(run_id) or {}).get("model") or ""
             is_infra_error = any(s in err_str.lower() for s in
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass
     except Exception as error:  # A crashed run must never be left looking like it is still running.
@@ -222,7 +244,7 @@ def _run(service, kind, run_id, settings, source, runners):
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass
 

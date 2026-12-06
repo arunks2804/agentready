@@ -217,6 +217,7 @@ def get_evals():
             "kind": r["kind"],
             "status": r["status"],
             "model": r.get("model") or "",
+            "system_prompt_hash": r.get("system_prompt_hash"),
             "started_at": r["started_at"],
             "finished_at": r.get("finished_at"),
             "duration_s": duration_s,

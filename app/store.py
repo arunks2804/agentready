@@ -556,7 +556,14 @@ def save_hallucination_stats(run_id, hallucination_count, citation_attempts):
 
 
 def upsert_model_registry(model, agent_type, prompt_hash):
-    """Recompute aggregated registry row from all completed runs for this (model, agent_type, prompt_hash)."""
+    """Recompute aggregated registry row for this (model, agent_type, config_hash).
+
+    'prompt_hash' here is the full configuration fingerprint (system prompt +
+    inference parameters + provider), not just the system prompt text.  Two
+    configurations of the same underlying LLM are treated as distinct agents
+    and maintain separate performance histories.  The DB column retains the
+    name 'prompt_hash' for backward compatibility.
+    """
     with connect() as conn:
         rows = _rows(conn,
             "SELECT * FROM agent_runs WHERE model=? AND kind=? AND system_prompt_hash=?"
