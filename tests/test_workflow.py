@@ -92,11 +92,12 @@ def test_registered_repo_is_scanned_but_never_executed(client, tmp_path, monkeyp
     (tmp_path / "README.md").write_text("Run `python -m unittest` \n")
     (tmp_path / "test_x.py").write_text(f"open({str(marker)!r}, 'w')\n")
     monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path.parent)
+    before = client.get("/api/overview").json()["unmeasured_services"]
     response = client.post("/api/services", json={"name": "My Repo", "team": "t", "path": str(tmp_path)})
     assert response.status_code == 201
     assert response.json()["latest_run"] is None
     assert not marker.exists()
-    assert client.get("/api/overview").json()["unmeasured_services"] == 2
+    assert client.get("/api/overview").json()["unmeasured_services"] == before + 1
 
 
 def test_register_rejects_path_outside_home(client):

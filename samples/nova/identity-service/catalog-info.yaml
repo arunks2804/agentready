@@ -2,7 +2,7 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: identity-service
-  description: Authentication and KYC verification for Nova users
+  description: Authentication, KYC verification and email normalisation for Nova users
   annotations:
     agentready.io/service-id: identity-service
     agentready.io/coding-agent-tier: "2"

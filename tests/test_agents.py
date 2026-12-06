@@ -15,6 +15,11 @@ def scripted(replies):
     calls = iter(replies)
 
     def chat(_settings, _model, _messages, _tools, schema=None):
+        # Summarizer calls have their own system prompt; return a canned response
+        # without consuming from the scripted iterator so tests stay predictable.
+        if (_messages and _messages[0].get("role") == "system"
+                and "summarizer" in _messages[0].get("content", "").lower()):
+            return {"message": {"role": "assistant", "content": "Earlier steps completed."}}
         name, args = next(calls)
         if name == "text":
             return {"message": {"role": "assistant", "content": json.dumps(args) if schema else args}}
@@ -33,7 +38,10 @@ def report(**overrides):
 @pytest.fixture
 def agent_env(client, monkeypatch):
     monkeypatch.setattr(ollama, "installed_models", lambda _url: MODELS)
-    store.save_settings({**store.DEFAULT_SETTINGS, "mode": "real"})
+    # Use ollama provider with test-model so scripted replies are routed through
+    # the monkeypatched ollama.chat; avoids live Groq/Bedrock calls that time out.
+    store.save_settings({**store.DEFAULT_SETTINGS, "mode": "real",
+                         "provider": "ollama", "allowed_models": ["test-model"]})
     client.post(f"/api/services/{SERVICE}/assess")
     return client
 
@@ -303,7 +311,8 @@ class T(unittest.TestCase):
 
 
 def test_ollama_must_be_local(client):
-    body = {**{k: v for k, v in store.DEFAULT_SETTINGS.items()}, "base_url": "http://example.com:11434"}
+    body = {**{k: v for k, v in store.DEFAULT_SETTINGS.items()},
+            "provider": "ollama", "base_url": "http://example.com:11434"}
     assert client.put("/api/settings", json=body).status_code == 422
     with pytest.raises(ollama.OllamaError):
         ollama.installed_models("http://example.com:11434")
@@ -311,15 +320,17 @@ def test_ollama_must_be_local(client):
 
 def test_unusable_models_are_never_chosen(client, monkeypatch):
     monkeypatch.setattr(ollama, "installed_models", lambda _url: MODELS)
-    store.save_settings({"gap_model": "embedder"})
-    assert client.get("/api/ollama").json()["settings"]["gap_model"] == "test-model"
+    store.save_settings({"provider": "ollama"})
+    r = client.get("/api/ollama").json()
+    # Router should pick test-model (usable=True) and never embedder (usable=False)
+    assert r["gap_model"] == "test-model"
 
 
 def test_unreachable_ollama_is_reported_and_nothing_is_faked(client, monkeypatch):
     def down(_url):
         raise ollama.OllamaError("Could not reach Ollama")
     monkeypatch.setattr(ollama, "installed_models", down)
-    store.save_settings({"mode": "real"})
+    store.save_settings({"mode": "real", "provider": "ollama"})
     client.post(f"/api/services/{SERVICE}/assess")
     response = client.post(f"/api/services/{SERVICE}/agent-runs", json={"kind": "coding"})
     assert response.status_code == 409 and "reach Ollama" in response.json()["detail"]

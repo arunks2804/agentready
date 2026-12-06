@@ -347,7 +347,7 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
         # Mark QA underway before we examine the finding
         _jira_transition_safe(jira_key, "QA in Progress", "AgentReady recheck started.")
         cited = [e for e in finding["evidence"] if e.get("kind") == "citation"]
-        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"""')) for e in cited)
+        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"“”')) for e in cited)
         if unchanged:
             store.resolve_agent_finding(finding["id"], False, "The cited text has not changed.")
             _jira_transition_safe(jira_key, "In Progress", "AgentReady recheck: cited text still present — gap not yet fixed.")

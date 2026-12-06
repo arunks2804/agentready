@@ -19,11 +19,14 @@ REGISTRY_WINDOW = 50  # only the last N completed/failed runs drive the posterio
 VAR = Path(os.environ.get("AGENTREADY_VAR", ROOT / "var"))
 DB_PATH = VAR / "agentready.db"
 WORKSPACES = VAR / "workspaces"
-PRIMARY_SERVICE = "payments-service"
+# Services not auto-assessed at seed time: payments (demo start-state) and
+# notifications (test coverage — verifies it starts unassessed).
+_SEED_NO_ASSESS = {"payments-service", "notifications-service"}
 SAMPLE_TEAMS = {
     "payments-service": "team-payments",
     "notifications-service": "team-messaging",
     "identity-service": "team-identity",
+    "billing-service": "team-billing",
     "ledger-service": "team-finance",
     "fraud-service": "team-risk",
 }
@@ -311,14 +314,16 @@ def seed():
     WORKSPACES.mkdir(parents=True, exist_ok=True)
     for service_id, team in SAMPLE_TEAMS.items():
         target = WORKSPACES / service_id
-        src = SAMPLES / "nova" / service_id
+        src = SAMPLES / "repos" / service_id
+        if not src.is_dir():
+            src = SAMPLES / "nova" / service_id
         if src.is_dir():
             shutil.copytree(src, target)
         else:
             target.mkdir(parents=True, exist_ok=True)
         display_name = service_id.replace("-", " ").title()
         register_service(service_id, display_name, team, target, "sample",
-                         assess_now=service_id != PRIMARY_SERVICE)
+                         assess_now=service_id not in _SEED_NO_ASSESS)
     nova_traces = SAMPLES / "nova" / "traces"
     trace_dir = nova_traces if nova_traces.is_dir() else SAMPLES / "traces"
     for path in sorted(trace_dir.glob("*.json")):
