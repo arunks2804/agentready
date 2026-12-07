@@ -354,7 +354,7 @@ def run(args) -> Path | None:
             '<h2>Make every service agent-ready — and keep it that way</h2>'
             '<ul>'
             '<li><b>Reads Nova\'s service catalog</b> from Backstage — every service, its owner, and its maturity</li>'
-            '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the code for semantic gaps</li>'
+            '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the README, API contract, and catalog entry</li>'
             '<li><b>Files a Jira story</b> for every gap automatically — nothing falls through the cracks</li>'
             '<li><b>Routes to the best model via Thompson Sampling</b> — a model is an LLM plus its full configuration; learns which combination wins per task</li>'
             '<li><b>Applies fixes via a fix agent</b> — reads the gaps, edits catalog entries, commits the change</li>'
@@ -363,7 +363,7 @@ def run(args) -> Path | None:
         )
         with Scene(d, "The proposition is simple: make every service agent-ready, and keep it that way. "
                       "AgentReady reads from Backstage, so it always knows who owns each service. "
-                      "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the actual code for semantic gaps. "
+                      "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the README, API contract, and catalog entry for semantic gaps. "
                       "Every gap becomes a Jira story automatically. "
                       "The routing engine uses Thompson Sampling to pick the best model — and in AgentReady a model is an LLM plus its full configuration: the prompt, temperature, context window, all of it. Two runs on the same LLM with distinct settings are treated as separate models in the registry. "
                       "A fix agent then applies the fixes — reading the gaps, editing catalog entries and annotations, committing the change. "
@@ -515,7 +515,7 @@ def run(args) -> Path | None:
                                 "Router picks <b>Nemotron Lightning</b> for speed and cost"])
         with Scene(d, "Stage four: gap analysis. This is a live agent run. "
                       "Script checks fire first — deterministic rules that check for facts like catalog registration and test commands. "
-                      "Then the gap analysis agent takes over. It reads the README, the API contract, and the source code, "
+                      "Then the gap analysis agent takes over. It reads the README, the API contract, and the catalog entry, "
                       "reasons about what's missing, and submits its findings. "
                       "Every finding — script and agent alike — becomes a Jira story automatically.", pad=0.8):
             pass
@@ -741,6 +741,7 @@ def run(args) -> Path | None:
             pass
 
         with Scene(d, "Reassess now. The script checks will re-run, and the agent will re-check its findings.", pad=0.3):
+            page.wait_for_selector("#reassess:not([disabled])", timeout=30_000)
             d.click("#reassess", settle=400)
             page.wait_for_selector(".stat", timeout=15_000)
 
