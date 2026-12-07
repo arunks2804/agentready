@@ -482,10 +482,8 @@ def run(args) -> Path | None:
                                 "Each model is a full configuration: LLM + system prompt + inference params + provider",
                                 "Config versioned — different configurations are treated as distinct models"])
         with Scene(d, "Stage three: the router. Before every run, AgentReady picks the model most likely to perform well. "
-                      "It uses Thompson Sampling — it draws from each model's beta distribution, shaped by past quality, cost, and throughput in tokens per second. "
-                      "Crucially, a model in AgentReady isn't just an LLM — it's the LLM plus its full configuration: "
-                      "system prompt, inference parameters, and provider endpoint. "
-                      "Change the temperature, and that's a new configuration with its own history.", pad=0.8):
+                      "It uses Thompson Sampling — drawing from each model's beta distribution, shaped by past quality, cost, and throughput in tokens per second. "
+                      "Because each configuration is a distinct model in the registry, the router learns which combination wins per task type.", pad=0.8):
             pass
         d.slide(None)
 
