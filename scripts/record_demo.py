@@ -324,14 +324,14 @@ def run(args) -> Path | None:
             'and fixes it.</p>'
             '<div class="tag-row">'
             '<span class="tag">Gap Analysis</span>'
-            '<span class="tag">Coding Agent</span>'
+            '<span class="tag">Fix Agent</span>'
             '<span class="tag">Model Routing</span>'
             '<span class="tag">Backstage</span>'
             '</div>'
         )
         with Scene(d, "Welcome to the AgentReady demo. "
                       "AgentReady finds what stops AI coding agents from completing work — and fixes it. "
-                      "It combines gap analysis, intelligent model routing, a coding agent that applies fixes, and service catalog awareness.", pad=0.8):
+                      "It combines gap analysis, intelligent model routing, a fix agent that applies the fixes, and service catalog awareness.", pad=0.8):
             pass
         d.slide(None)
 
@@ -357,7 +357,7 @@ def run(args) -> Path | None:
             '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the code for semantic gaps</li>'
             '<li><b>Files a Jira story</b> for every gap automatically — nothing falls through the cracks</li>'
             '<li><b>Routes to the best model via Thompson Sampling</b> — a model is an LLM plus its full configuration; learns which combination wins per task</li>'
-            '<li><b>Applies fixes via a coding agent</b> — reads the gaps, edits files, commits the change</li>'
+            '<li><b>Applies fixes via a fix agent</b> — reads the gaps, edits catalog entries, commits the change</li>'
             '<li><b>Closes gaps only after reassessment confirms</b> the fix actually held</li>'
             '</ul>'
         )
@@ -366,7 +366,7 @@ def run(args) -> Path | None:
                       "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the actual code for semantic gaps. "
                       "Every gap becomes a Jira story automatically. "
                       "The routing engine uses Thompson Sampling to pick the best model — and in AgentReady a model is an LLM plus its full configuration: the prompt, temperature, context window, all of it. Two runs on the same LLM with distinct settings are treated as separate models in the registry. "
-                      "A coding agent then applies the fixes — reading the gaps, editing files, committing the change. "
+                      "A fix agent then applies the fixes — reading the gaps, editing catalog entries and annotations, committing the change. "
                       "And a gap only closes when an independent reassessment confirms the fix held.", pad=0.8):
             pass
         d.slide(None)
