@@ -320,19 +320,18 @@ def run(args) -> Path | None:
         d.slide(
             '<div class="kicker">Welcome</div>'
             '<h1>AgentReady</h1>'
-            '<p class="lead">A readiness platform that checks whether a service is ready '
-            'for AI coding agents — before work is assigned to them.</p>'
+            '<p class="lead">A platform that finds what stops AI coding agents from completing work — '
+            'and fixes it.</p>'
             '<div class="tag-row">'
             '<span class="tag">Gap Analysis</span>'
-            '<span class="tag">Jira Integration</span>'
+            '<span class="tag">Coding Agent</span>'
             '<span class="tag">Model Routing</span>'
             '<span class="tag">Backstage</span>'
             '</div>'
         )
         with Scene(d, "Welcome to the AgentReady demo. "
-                      "AgentReady is a readiness platform that checks whether a service has everything an AI coding agent needs "
-                      "to complete its work — before a ticket is ever assigned. "
-                      "It combines gap analysis, automatic Jira integration, intelligent model routing, and service catalog awareness.", pad=0.8):
+                      "AgentReady finds what stops AI coding agents from completing work — and fixes it. "
+                      "It combines gap analysis, intelligent model routing, a coding agent that applies fixes, and service catalog awareness.", pad=0.8):
             pass
         d.slide(None)
 
@@ -357,7 +356,7 @@ def run(args) -> Path | None:
             '<li><b>Reads Nova\'s service catalog</b> from Backstage — every service, its owner, and its maturity</li>'
             '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the code for semantic gaps</li>'
             '<li><b>Files a Jira story</b> for every gap automatically — nothing falls through the cracks</li>'
-            '<li><b>Routes to the best LLM via Thompson Sampling</b> — learns which model performs best per task</li>'
+            '<li><b>Routes to the best model via Thompson Sampling</b> — a model is an LLM plus its full configuration; learns which combination wins per task</li>'
             '<li><b>Applies fixes via a coding agent</b> — reads the gaps, edits files, commits the change</li>'
             '<li><b>Closes gaps only after reassessment confirms</b> the fix actually held</li>'
             '</ul>'
@@ -366,7 +365,7 @@ def run(args) -> Path | None:
                       "AgentReady reads from Backstage, so it always knows who owns each service. "
                       "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the actual code for semantic gaps. "
                       "Every gap becomes a Jira story automatically. "
-                      "The routing engine uses Thompson Sampling to pick the best LLM for each task and learns from every run. "
+                      "The routing engine uses Thompson Sampling to pick the best model — and in AgentReady a model is an LLM plus its full configuration: the prompt, temperature, context window, all of it. Two runs on the same LLM with distinct settings are treated as separate models in the registry. "
                       "A coding agent then applies the fixes — reading the gaps, editing files, committing the change. "
                       "And a gap only closes when an independent reassessment confirms the fix held.", pad=0.8):
             pass
@@ -399,31 +398,21 @@ def run(args) -> Path | None:
                       "the service identifier, the team that owns it, and the tier of coding agent work it should handle.", pad=1.0):
             pass
 
-        # Navigate to Backstage
-        page.goto(BACKSTAGE)
+        # Navigate to Backstage catalog directly (skip the guest login screen)
+        page.goto(f"{BACKSTAGE}/catalog")
         page.wait_for_load_state("networkidle", timeout=15_000)
-        d.install()
 
-        # Click through the guest login dialog if present
+        # Silently dismiss guest login dialog if it appears (don't show it in the demo)
         try:
             enter_btn = page.locator("button:has-text('Enter'), a:has-text('Enter'), [data-testid='enter-guest']").first
             enter_btn.wait_for(timeout=5_000)
-            with Scene(d, "Here is the Nova Developer Portal — Backstage. We'll enter as a guest to browse the service catalog.", pad=0.8):
-                page.wait_for_timeout(1000)
-                d.click(enter_btn, settle=600)
-                page.wait_for_load_state("networkidle", timeout=10_000)
+            enter_btn.click()
+            page.wait_for_load_state("networkidle", timeout=10_000)
         except Exception:
             pass  # already past the login dialog
 
+        page.wait_for_timeout(1500)  # let guest session settle
         d.install()
-
-        # Show the catalog list — navigate to /catalog if not already there
-        try:
-            page.goto(f"{BACKSTAGE}/catalog", timeout=10_000)
-            page.wait_for_load_state("networkidle", timeout=10_000)
-            d.install()
-        except Exception:
-            pass
 
         with Scene(d, "The Nova Developer Portal catalogs all seven platform services. "
                       "Each has a catalog entry with the owner, tier, and AgentReady annotations. "
@@ -459,12 +448,13 @@ def run(args) -> Path | None:
         # ==================================================================
 
         d.stage_slide(2, "Readiness view in AgentReady", kicker="Current State",
-                      bullets=["Payments Service scores <b>49 out of 100</b>",
-                                "7 of 17 readiness checks pass",
-                                "No gap analysis has run yet"])
+                      bullets=["Payments Service — registered, owner: team-payments",
+                                "17 script checks across 8 dimensions defined",
+                                "Not assessed yet — no analysis has run"])
         with Scene(d, "Stage two: the readiness view. We've navigated to AgentReady on the payments service. "
-                      "It already has a baseline score from its catalog entry. "
-                      "But the full gap analysis hasn't run yet. Let's kick it off.", pad=0.8):
+                      "The service is registered and linked to its Backstage catalog entry. "
+                      "Seventeen script checks across eight dimensions are defined. "
+                      "But no assessment has run yet — the status shows not assessed.", pad=0.8):
             pass
         d.slide(None)
 
@@ -476,9 +466,10 @@ def run(args) -> Path | None:
             d.show(stat_card)
         except Exception:
             pass
-        with Scene(d, "Payments service. Score 49. Seven checks pass today. "
-                      "The gaps the script can't judge — things like whether the API contract matches the code — "
-                      "need the AI agent to look.", pad=0.5):
+        with Scene(d, "Payments service. Owner: team-payments. "
+                      "Seventeen checks are ready to run across eight dimensions. "
+                      "No score yet — the service has never been assessed. "
+                      "To get a score, we trigger the assessment: script checks run first, then the gap agent.", pad=0.5):
             page.wait_for_timeout(2000)
 
         # ==================================================================
@@ -491,7 +482,7 @@ def run(args) -> Path | None:
                                 "Each model is a full configuration: LLM + system prompt + inference params + provider",
                                 "Config versioned — different configurations are treated as distinct models"])
         with Scene(d, "Stage three: the router. Before every run, AgentReady picks the model most likely to perform well. "
-                      "It uses Thompson Sampling — it draws from each model's beta distribution, shaped by past quality, cost, and speed. "
+                      "It uses Thompson Sampling — it draws from each model's beta distribution, shaped by past quality, cost, and throughput in tokens per second. "
                       "Crucially, a model in AgentReady isn't just an LLM — it's the LLM plus its full configuration: "
                       "system prompt, inference parameters, and provider endpoint. "
                       "Change the temperature, and that's a new configuration with its own history.", pad=0.8):
@@ -505,8 +496,9 @@ def run(args) -> Path | None:
             d.show(page.locator("table").first)
         except Exception:
             pass
-        with Scene(d, "The model registry. Each row is a unique model-configuration pair. "
-                      "The router reads these weights to pick the best model for this run.", pad=0.8):
+        with Scene(d, "The model registry. This is a fresh start — no runs have been recorded yet. "
+                      "Once the agent runs, each unique model-configuration pair will appear here with its performance history. "
+                      "The router uses these weights to pick the best model for future runs.", pad=0.8):
             page.wait_for_timeout(2500)
 
         # Navigate back to readiness to trigger assessment
