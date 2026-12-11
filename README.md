@@ -6,7 +6,7 @@ Checks whether a service is ready for AI coding agents **before** work is assign
 
 [![AgentReady product walkthrough, click to play](docs/demo/agentready-v4-poster.jpg)](https://arunks2804.github.io/agentready/)
 
-**▶ [Watch the product walkthrough (4:03, 1080p, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). It follows the Nova Payments Service through one click of **Scan & Fix**: 20 script checks, 21 semantic checks, a human reviewing and editing findings, and the model registry. Every screen comes from the running app. The voiceover is AI-generated (Piper, run locally).
+**▶ [Watch the product walkthrough (4:02, 1080p, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). It follows the Nova Payments Service through one click of **Scan & Fix**: 20 script checks, 21 semantic checks, a human reviewing and editing findings, and the model registry. Every screen comes from the running app. The voiceover is AI-generated (Piper, run locally).
 
 📄 [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md) covers the product and its scope. 🎬 [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) gives a click-by-click script. 📊 [docs/examples/SUMMARY.md](docs/examples/SUMMARY.md) has the real model results.
 
@@ -33,7 +33,7 @@ The Settings page shows which keys are present and lets you switch provider.
 
 ### Models, versions and the router
 
-- **A model is a model family plus a version.** The model family is one LLM, such as Nemotron Super 120B. The version is a hash of the agent's system prompt, inference settings and provider, shown as v1, v2 in the **Registry**. Change the prompt or settings and the next run is a new version.
+- **A model is a model family plus a version.** The model family is one LLM, such as Nemotron Super 120B. The version is a hash of the agent's run settings, shown as v1, v2 in the **Registry**: today the system prompt (fix and coding agents), the reply and context budgets, and the default provider chosen in Settings. Change one and the next run is a new version. Not yet covered: the LangGraph gap agent's own check prompts, and the provider that actually serves the model.
 - **Each version keeps its own track record:** precision, recall, F1, hallucination rate, cost and latency, per agent type.
 - **A Thompson-sampling router picks a model version** for the gap, fix and coding agents: quality first (F1-weighted), then cost and speed, while still exploring. The agent then runs with that version's exact configuration, which is stored with its registry row so earlier versions can be picked again.
 - Code: `route_version` in `app/llm.py`, and `app/model_config.py`. Tests: `tests/test_model_versions.py`.

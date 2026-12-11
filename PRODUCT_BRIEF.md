@@ -10,7 +10,7 @@ Setup and run instructions are in [README.md](README.md).
 
 [![AgentReady product walkthrough, click to play](docs/demo/agentready-v4-poster.jpg)](https://arunks2804.github.io/agentready/)
 
-**▶ [Watch the product walkthrough (4:03, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). One click of Scan & Fix on the Nova Payments Service: script checks, semantic checks, human review of findings, and the model registry.
+**▶ [Watch the product walkthrough (4:02, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). One click of Scan & Fix on the Nova Payments Service: script checks, semantic checks, human review of findings, and the model registry.
 
 ---
 
@@ -163,7 +163,7 @@ A readiness dashboard for each service, a focused coding-validation view with it
 A failure that repeats becomes a new script check, so expensive diagnosis happens once.
 
 ### Capability 12 — Model registry and routing
-In AgentReady a **model** is a model family (one LLM, such as Nemotron Super 120B) plus a **version**: a hash of the agent's system prompt, inference settings and provider, shown as v1, v2. Each version keeps its own record of precision, recall, F1, hallucination rate, cost and latency, per agent type. A Thompson-sampling router picks the model version for the gap, fix and coding agents, favouring quality, then cost and speed, while still exploring alternatives. The agent then runs with that version's exact configuration, so a version's record always describes the configuration that produced it.
+In AgentReady a **model** is a model family (one LLM, such as Nemotron Super 120B) plus a **version**: a hash of the agent's run settings, shown as v1, v2. Today that covers the system prompt for the fix and coding agents, the reply and context budgets, and the default provider chosen in Settings; the LangGraph gap agent's check prompts are not yet included. Each version keeps its own record of precision, recall, F1, hallucination rate, cost and latency, per agent type. A Thompson-sampling router picks the model version for the gap, fix and coding agents, favouring quality, then cost and speed, while still exploring alternatives. The agent then runs with that version's stored configuration.
 
 ### Scripts first, AI where it is needed
 
