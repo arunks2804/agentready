@@ -8,6 +8,8 @@
 
 Setup and run instructions are in [README.md](README.md).
 
+**▶ [Watch the product walkthrough (4:03, with sound)](https://arunks2804.github.io/agentready/demo/agentready-v4.mp4)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). One click of Scan & Fix on the Nova Payments Service: script checks, semantic checks, human review of findings, and the model registry.
+
 ---
 
 ## 1. Product Overview
@@ -89,7 +91,7 @@ AgentReady has four personas.
 
 | Outcome | How AgentReady delivers it |
 |---|---|
-| **Find gaps before work is assigned** | Assesses each service across eight dimensions, ahead of real stories |
+| **Find gaps before work is assigned** | Assesses each service across nine areas, ahead of real stories |
 | **Catch what checklists miss** | Combines scripts with an agent that judges whether docs and contracts are correct |
 | **Reach the right owner** | Each finding goes to the owning team with evidence and a recommended fix |
 | **Prove the fix** | Findings close only through reassessment, never by self-report |
@@ -102,9 +104,9 @@ AgentReady has four personas.
 ## 5. Product Capabilities
 
 ### Capability 1 — Service registration
-Register a service and its repository, owner, CI and dependencies, directly or from the service catalog.
+Register a service from a GitHub URL (AgentReady clones it) or a local folder. The repository's Backstage `catalog-info.yaml`, the file Backstage lists the service from, is checked as part of Discovery: does it have a name, an owner and a meaningful description? AgentReady reads the file from the repo; it does not call the Backstage API.
 
-### Capability 2 — Readiness assessment across eight dimensions
+### Capability 2 — Readiness assessment across nine areas
 
 | Dimension | What AgentReady evaluates |
 |---|---|
@@ -116,14 +118,17 @@ Register a service and its repository, owner, CI and dependencies, directly or f
 | Debugging and observability | Are logs, traces and error information sufficient? |
 | Delivery workflow | Can it understand CI/CD checks and release requirements? |
 | Task context | Does it have enough information to complete the task? |
+| Security | Are secrets kept out of the code? |
 
 All issues discoverable in an assessment appear together. A readiness conclusion is always scoped to the service, agent setup and scenarios tested.
 
 ### Capability 3 — Deterministic readiness scripts
-Twenty scripts handle objective, repeatable checks: required files and metadata, the validity of API specifications, configuration keys, dependency manifests, setup instructions, build and test commands, CI configuration, logging, and ownership. They run without a model call. Passing a script check shows that something exists, not that it is correct or sufficient.
+Twenty scripts handle objective, repeatable checks: required files and metadata, the validity of API specifications, configuration keys, dependency manifests, setup instructions, build and test commands, CI configuration, logging, and ownership. They run without a model call. Each one asks whether a file, section, keyword or code pattern is there, for example a CODEOWNERS file, a "Setup" heading, or "acceptance criteria" in the issue template. Passing a script check shows that something is there, not that the content is correct or sufficient.
 
 ### Capability 4 — Gap Analysis Agent
 The Gap Analysis Agent is used selectively when understanding is needed: documentation that is incomplete or misleading, a schema that differs from real behaviour, instructions that must be read together, or a task that failed although the checks passed. It uses explicitly approved tools, cites the files, logs and test results it inspected, separates confirmed issues from hypotheses, and returns structured findings.
+
+It is built as a LangGraph graph of **21 semantic checks**, where an LLM reads the content itself. 17 quality checks ask whether each item the scripts look at is actually good enough for a coding agent. 4 go deeper: API drift (does the code match the contract?), downstream dependencies, observability, and subtle secrets. Each node passes what it learned to the next.
 
 ### Capability 5 — One gap-analysis capability
 Initial readiness gaps and later coding failures use the same capability, not separate engines.
@@ -154,6 +159,9 @@ A readiness dashboard for each service, a focused coding-validation view with it
 
 ### Capability 11 — Continuous learning
 A failure that repeats becomes a new script check, so expensive diagnosis happens once.
+
+### Capability 12 — Model registry and routing
+In AgentReady a **model** is a model family (one LLM, such as Nemotron Super 120B) plus a **version**: a hash of the agent's system prompt, inference settings and provider, shown as v1, v2. Each version keeps its own record of precision, recall, F1, hallucination rate, cost and latency, per agent type. A Thompson-sampling router picks the model version for the gap, fix and coding agents, favouring quality, then cost and speed, while still exploring alternatives. The agent then runs with that version's exact configuration, so a version's record always describes the configuration that produced it.
 
 ### Scripts first, AI where it is needed
 
@@ -249,8 +257,9 @@ The prototype is a local proof of concept running against seven fictional Nova m
 
 | Capability | Status today |
 |---|---|
-| Service registration | **Working.** GitHub `catalog-info.yaml` URLs or local paths |
-| 20 readiness scripts across 8 dimensions | **Working** |
+| Service registration | **Working.** GitHub repository URLs (cloned) or local paths |
+| 20 readiness scripts across 9 areas | **Working** |
+| 21 semantic checks (LangGraph Gap Analysis Agent) | **Working** |
 | Findings with evidence, owner, status and closure rule | **Working** |
 | Reassessment with history | **Working,** started by hand |
 | Gap Analysis Agent — Groq, NVIDIA NIM, Bedrock, Ollama | **Working.** RAG + KG context pipeline prevents context overflow |
@@ -260,8 +269,9 @@ The prototype is a local proof of concept running against seven fictional Nova m
 | Context summariser | **Working.** Compresses agent history to stay within model limits |
 | Fix Agent | **Working.** Reads evidence files, writes targeted fixes, auto-runs up to 3 fix rounds; pauses only on `needs_decision` or `cant_fix` findings |
 | Full pipeline (`/pipeline`) | **Working.** One-click flow: script assess → Gap Agent → Fix Agent rounds, all chained automatically |
-| Run history and eval metrics (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 NovaPay services |
-| Adaptive model router | **Working.** Cross-provider routing across NVIDIA + Groq; picks best model per task type automatically |
+| Run history and eval metrics (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 Nova services |
+| Adaptive model router | **Working.** Picks a model version (model family + configuration) per agent type by Thompson sampling across NVIDIA and Groq, and runs it with that version's stored configuration. AWS Bedrock client is built but not enabled; Azure and Vertex are not built |
+| Model registry | **Working.** One row per model version with precision, recall, F1, hallucination, cost and latency; Scan & Fix runs update it too |
 | Token tracking and simulated cost | **Working.** Per-run token counts and $/run estimate |
 | Metrics endpoint | **Working.** `/api/metrics` — latency, tokens, cost, gap and coding stats |
 | Deduplication | **Working** |
@@ -279,6 +289,6 @@ The prototype is a local proof of concept running against seven fictional Nova m
 
 **Known limitations:**
 - No result shows yet that fixing readiness gaps helps a coding agent on a real codebase.
-- The NovaPay eval set has 5 planted gaps — sufficient for development, not for production benchmarking.
+- The Nova eval set has 5 planted gaps — sufficient for development, not for production benchmarking.
 - The prototype sandbox is macOS only, and the app should stay on localhost.
 - The Fix Agent writes changes directly to the sample repo; there is no PR or review step.

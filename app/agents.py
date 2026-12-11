@@ -315,7 +315,7 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
 
     tools = [*READ_TOOLS, RUN_CHECK_TOOL, RUN_TESTS_TOOL, SUBMIT_TOOL]
     handlers = _gap_handlers(repo_path, workspace, settings, service_id)
-    result = run_loop(settings, settings["gap_model"], GAP_SYSTEM, prompt, tools, handlers,
+    result = run_loop(settings, settings["gap_model"], settings.get("system_prompt") or GAP_SYSTEM, prompt, tools, handlers,
                       ("submit_report", finish), settings["gap_max_steps"], record, nudge=unread, conclude=conclude, totals=totals)
     if totals is not None:
         totals["citation_attempts"] = citation_stats["attempts"]
@@ -416,7 +416,7 @@ def coding_task(settings, repo_path, task, acceptance_dir, record, totals=None):
         guide = Path(work) / "AGENTS.md"
         if guide.is_file():  # Coding agents load this file on start, which is the reason it exists.
             prompt += f"\n\nThe repository's AGENTS.md says:\n{guide.read_text(encoding='utf-8')[:sandbox.MAX_FILE_BYTES]}"
-        final = run_loop(settings, settings["coding_model"], CODING_SYSTEM, prompt, CODING_TOOLS, handlers,
+        final = run_loop(settings, settings["coding_model"], settings.get("system_prompt") or CODING_SYSTEM, prompt, CODING_TOOLS, handlers,
                          ("finish", finish), settings["coding_max_steps"], record, totals=totals)
         verdict = verify(work, acceptance_dir, original, settings)
     verdict["self_report"] = final.model_dump() if final else None

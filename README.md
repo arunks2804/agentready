@@ -2,11 +2,11 @@
 
 Checks whether a service is ready for AI coding agents **before** work is assigned to them. It finds missing prerequisites, assigns each gap to the owning team, and proves a fix through reassessment.
 
-**This is a local prototype. The demo runs in Simulation mode.** Agent steps use prepared data, because the real Coding Agent is not reliable yet. Script checks and file fixes are real.
+**This is a local prototype.** Real mode is the default: the Gap Analysis and Fix agents call real models. The Coding Agent runs but is not reliable yet. Simulation mode (prepared agent data) is under **Settings**.
 
-[![AgentReady demo — click to play](docs/demo/agentready-demo-preview.gif)](https://arunks2804.github.io/agentready/)
+**▶ [Watch the product walkthrough (4:03, 1080p, with sound)](https://arunks2804.github.io/agentready/demo/agentready-v4.mp4)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). It follows the Nova Payments Service through one click of **Scan & Fix**: 20 script checks, 21 semantic checks, a human reviewing and editing findings, and the model registry. Every screen comes from the running app. The voiceover is AI-generated (Piper, run locally).
 
-**▶ [Watch the narrated demo (2:49, 1080p, with sound)](https://arunks2804.github.io/agentready/)** · [download the MP4](docs/demo/agentready-demo.mp4). The video was recorded on one machine. Nothing runs in your browser. The voiceover is AI-generated (Piper, run locally).
+Earlier recording: [![AgentReady demo, earlier recording](docs/demo/agentready-demo-preview.gif)](https://arunks2804.github.io/agentready/) [narrated demo (2:49)](https://arunks2804.github.io/agentready/) · [MP4](docs/demo/agentready-demo.mp4).
 
 📄 [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md) covers the product and its scope. 🎬 [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) gives a click-by-click script. 📊 [docs/examples/SUMMARY.md](docs/examples/SUMMARY.md) has the real model results.
 
@@ -29,7 +29,22 @@ security add-generic-password -a "groq"   -s "agentready-groq"   -w "YOUR_GROQ_K
 security add-generic-password -a "nvidia" -s "agentready-nvidia" -w "YOUR_NVIDIA_KEY"
 ```
 
-The Settings page shows which keys are present and lets you switch provider. The router picks the best model per task (gap vs coding) based on a weighted score of pass rate, speed, and cost.
+The Settings page shows which keys are present and lets you switch provider.
+
+### Models, versions and the router
+
+- **A model is a model family plus a version.** The model family is one LLM, such as Nemotron Super 120B. The version is a hash of the agent's system prompt, inference settings and provider, shown as v1, v2 in the **Registry**. Change the prompt or settings and the next run is a new version.
+- **Each version keeps its own track record:** precision, recall, F1, hallucination rate, cost and latency, per agent type.
+- **A Thompson-sampling router picks a model version** for the gap, fix and coding agents: quality first (F1-weighted), then cost and speed, while still exploring. The agent then runs with that version's exact configuration, which is stored with its registry row so earlier versions can be picked again.
+- Code: `route_version` in `app/llm.py`, and `app/model_config.py`. Tests: `tests/test_model_versions.py`.
+
+## How a service is assessed
+
+AgentReady reads the service's code repository: a GitHub URL (cloned) or a local folder.
+
+- **20 script checks across 9 areas** (`app/checks.py`): is the file, section, keyword or code pattern there? For example a CODEOWNERS file, a "Setup" heading, "acceptance criteria" in the issue template, or `print(` instead of logging. They are fast and need no model, but they don't judge whether the content is any good.
+- **21 semantic checks** by the Gap Analysis Agent, a LangGraph graph (`app/gap_graph.py`). An LLM reads the content itself. 17 quality checks ask whether each item is good enough for a coding agent. 4 go deeper: API drift, downstream dependencies, observability, and subtle secrets. Each node passes what it learned to the next.
+- **Backstage:** Backstage lists a service from the `catalog-info.yaml` in its repo. AgentReady checks that same file has a name, an owner and a meaningful description. It does not call the Backstage API.
 
 ## The process
 
@@ -43,9 +58,9 @@ The eval runner measures recall and precision of the Gap Analysis Agent against 
 
 ## What is real and what is simulated
 
-| Part | Simulation mode (default) | Real mode |
+| Part | Simulation mode | Real mode (default) |
 |---|---|---|
-| 17 readiness checks | Real | Real |
+| 20 script checks | Real | Real |
 | Prepared fixes | Real file changes | Same |
 | Gap Analysis Agent | **Simulated** | Real — Groq/NVIDIA/Bedrock/Ollama |
 | Fix Agent | **Simulated** | Real — proposes and writes fixes |
@@ -56,9 +71,9 @@ The eval runner measures recall and precision of the Gap Analysis Agent against 
 
 Switch modes under **Settings**.
 
-## NovaPay sample services
+## Nova sample services
 
-Real-mode eval runs against four fictional NovaPay microservices (a payment gateway like Razorpay/Paystack, using Stripe underneath):
+Real-mode eval runs against four fictional Nova microservices (a payment gateway like Razorpay/Paystack, using Stripe underneath):
 
 | Service | Owns | Planted gap |
 |---|---|---|

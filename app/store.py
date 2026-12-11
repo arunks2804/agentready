@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS model_registry (
   avg_throughput_tps REAL,
   p50_latency_ms REAL,
   p95_latency_ms REAL,
+  config_json TEXT,
   updated_at TEXT NOT NULL,
   UNIQUE (model, agent_type, prompt_hash)
 );
@@ -173,7 +174,8 @@ def init_db():
         # Migrate model_registry to add token and throughput columns.
         for col, defn in [("avg_input_tokens", "REAL"),
                           ("avg_output_tokens", "REAL"),
-                          ("avg_throughput_tps", "REAL")]:
+                          ("avg_throughput_tps", "REAL"),
+                          ("config_json", "TEXT")]:
             try:
                 conn.execute(f"ALTER TABLE model_registry ADD COLUMN {col} {defn}")
             except Exception:
@@ -684,7 +686,7 @@ def save_hallucination_stats(run_id, hallucination_count, citation_attempts):
         )
 
 
-def upsert_model_registry(model, agent_type, prompt_hash):
+def upsert_model_registry(model, agent_type, prompt_hash, config=None):
     """Recompute aggregated registry row for this (model, agent_type, config_hash).
 
     'prompt_hash' here is the full configuration fingerprint (system prompt +
@@ -692,7 +694,11 @@ def upsert_model_registry(model, agent_type, prompt_hash):
     configurations of the same underlying LLM are treated as distinct agents
     and maintain separate performance histories.  The DB column retains the
     name 'prompt_hash' for backward compatibility.
+
+    'config' is that configuration itself (model_config.build_config), stored
+    so the router can pick this version again and run it exactly.
     """
+    config_json = json.dumps(config, sort_keys=True) if config else None
     with connect() as conn:
         rows = _rows(conn,
             "SELECT * FROM agent_runs WHERE model=? AND kind=? AND system_prompt_hash=?"
@@ -756,8 +762,8 @@ def upsert_model_registry(model, agent_type, prompt_hash):
                avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
                avg_cost_usd, avg_input_tokens, avg_output_tokens,
                avg_steps, avg_duration_s, avg_throughput_tps,
-               p50_latency_ms, p95_latency_ms, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+               p50_latency_ms, p95_latency_ms, config_json, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(model, agent_type, prompt_hash) DO UPDATE SET
               run_count=excluded.run_count, failure_count=excluded.failure_count,
               avg_precision=excluded.avg_precision, avg_recall=excluded.avg_recall, avg_f1=excluded.avg_f1,
@@ -766,12 +772,13 @@ def upsert_model_registry(model, agent_type, prompt_hash):
               avg_steps=excluded.avg_steps, avg_duration_s=excluded.avg_duration_s,
               avg_throughput_tps=excluded.avg_throughput_tps,
               p50_latency_ms=excluded.p50_latency_ms, p95_latency_ms=excluded.p95_latency_ms,
+              config_json=COALESCE(excluded.config_json, model_registry.config_json),
               updated_at=excluded.updated_at
         """, (model, agent_type, prompt_hash, run_count, failure_count,
               avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
               avg_cost_usd, avg_input_tokens, avg_output_tokens,
               avg_steps, avg_duration_s, avg_throughput_tps,
-              p50, p95, now()))
+              p50, p95, config_json, now()))
 
 
 def list_model_registry():

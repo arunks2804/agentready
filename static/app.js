@@ -321,13 +321,18 @@ async function renderReadiness() {
         <div class="stat">${open.length}</div>
         <p class="muted">${open.filter((f) => f.source !== "script").length} from the Gap Analysis Agent, ${open.filter((f) => f.source === "script").length} from scripts. ${s.findings.length - open.length} closed.</p></div>
       <div class="card"><div class="muted">Gap analysis</div>${(() => {
-        if (!lastGap) return `<div class="stat">Not run</div><p class="muted">Gap Analysis Agent hasn't run yet.</p>`;
+        const agentFindings = s.findings.filter((f) => f.source !== "script").length;
+        const agentOpen = open.filter((f) => f.source !== "script").length;
+        if (!lastGap && agentFindings === 0) return `<div class="stat">Not run</div><p class="muted">Gap Analysis Agent hasn't run yet.</p>`;
+        if (!lastGap) {
+          return `<div class="stat" style="display:flex;align-items:center;gap:8px"><i class="dot good"></i>Completed</div>
+            <p class="muted">${agentOpen} open finding${agentOpen !== 1 ? "s" : ""} from agent. ${agentFindings - agentOpen} closed. <a href="#/runs">View history →</a></p>`;
+        }
         const gapDot = lastGap.status === "completed" ? "good" : "square bad";
         const gapLabel = lastGap.status === "completed" ? "Completed" : lastGap.status === "running" ? "Running" : lastGap.status.charAt(0).toUpperCase() + lastGap.status.slice(1);
-        const agentFindings = open.filter((f) => f.source !== "script").length;
         const gapTime = lastGap.finished_at ? when(lastGap.finished_at) : lastGap.started_at ? when(lastGap.started_at) : "";
         return `<div class="stat" style="display:flex;align-items:center;gap:8px"><i class="dot ${gapDot}"></i>${gapLabel}</div>
-          <p class="muted">${gapTime ? `Last run ${gapTime}.` : ""} ${agentFindings} open finding${agentFindings !== 1 ? "s" : ""} from agent. <a href="#/runs">View history →</a></p>`;
+          <p class="muted">${gapTime ? `Last run ${gapTime}.` : ""} ${agentOpen} open finding${agentOpen !== 1 ? "s" : ""} from agent. <a href="#/runs">View history →</a></p>`;
       })()}</div>
       <div class="card" style="grid-column:1/-1"><div class="muted">Coding task</div>${codingSummary(coding)}</div>
     </section>

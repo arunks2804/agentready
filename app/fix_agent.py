@@ -261,7 +261,7 @@ Repo path: {repo_path}
 Make the minimal fix, write the file(s) with write_file, then call submit_fix."""
 
     messages = [
-        {"role": "system", "content": FIX_SYSTEM},
+        {"role": "system", "content": settings.get("system_prompt") or FIX_SYSTEM},
         {"role": "user", "content": prompt},
     ]
     deadline = time.monotonic() + settings.get("run_budget_s", 1200)
