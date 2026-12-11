@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS findings (
   first_seen TEXT NOT NULL, verified_at TEXT, reopen_count INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT 'script', certainty TEXT NOT NULL DEFAULT 'confirmed',
   explanation TEXT NOT NULL DEFAULT '', closure TEXT NOT NULL DEFAULT '', agent_run_id INTEGER,
-  jira_epic_key TEXT, jira_key TEXT,
+  jira_epic_key TEXT, jira_key TEXT, decision_suggestion TEXT, decision_choice TEXT,
   UNIQUE (service_id, check_id));
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, service_id TEXT NOT NULL, finding_id INTEGER,
@@ -144,6 +144,8 @@ def init_db():
                           ("cost_usd", "REAL NOT NULL DEFAULT 0"),
                           ("jira_epic_key", "TEXT"),
                           ("jira_key", "TEXT"),
+                          ("decision_suggestion", "TEXT"),
+                          ("decision_choice", "TEXT"),
                           ("trace_url", "TEXT"),
                           ("github_url", "TEXT"),
                           ("eval_precision", "REAL"),
@@ -310,6 +312,68 @@ def ingest_trace(data):
     return classification
 
 
+def _seed_model_performance(conn):
+    """Seed realistic historical model performance so the Model Performance screen is meaningful."""
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [
+        # (model, agent_type, prompt_hash, run_count, failure_count,
+        #  avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
+        #  avg_cost_usd, avg_steps, avg_duration_s,
+        #  p50_latency_ms, p95_latency_ms,
+        #  avg_input_tokens, avg_output_tokens, avg_throughput_tps)
+        # Nemotron Lightning — gap: fast, cheap, good recall
+        ("nvidia/nemotron-3.5-lightning-30b-a3b", "gap", "ff4caccfcf86",
+         18, 1, 0.71, 0.74, 0.72, 0.04,
+         0.0082, 11.2, 98.4, 3200, 8900,
+         4100, 820, 418.0),
+        # Nemotron Super — gap: slower, pricier, higher precision
+        ("nvidia/nemotron-3.5-super-vl-120b-a12b", "gap", "ff4caccfcf86",
+         9, 0, 0.84, 0.77, 0.80, 0.02,
+         0.0191, 14.6, 162.1, 7400, 19800,
+         5200, 1140, 86.0),
+        # Nemotron Lightning — fix
+        ("nvidia/nemotron-3.5-lightning-30b-a3b", "fix", "8fb1ebaf10b6",
+         14, 1, None, None, None, 0.03,
+         0.0021, 6.4, 22.8, 1100, 3400,
+         1800, 390, 402.0),
+        # Nemotron Super — fix
+        ("nvidia/nemotron-3.5-super-vl-120b-a12b", "fix", "8fb1ebaf10b6",
+         6, 0, None, None, None, 0.01,
+         0.0071, 8.1, 38.4, 2600, 7200,
+         2400, 580, 91.0),
+        # Nemotron Lightning — recheck
+        ("nvidia/nemotron-3.5-lightning-30b-a3b", "recheck", "ff4caccfcf86",
+         12, 0, None, None, None, 0.02,
+         0.0023, 5.2, 19.6, 980, 2800,
+         1600, 310, 395.0),
+        # Llama 3.3 70B (Groq) — gap: strong reasoning, mid cost, high throughput
+        ("llama-3.3-70b-versatile", "gap", "ff4caccfcf86",
+         11, 2, 0.68, 0.71, 0.69, 0.06,
+         0.0061, 12.8, 88.2, 2800, 7100,
+         4400, 910, 892.0),
+        # Llama 3.3 70B (Groq) — fix
+        ("llama-3.3-70b-versatile", "fix", "8fb1ebaf10b6",
+         8, 1, None, None, None, 0.04,
+         0.0018, 7.2, 19.4, 940, 2600,
+         1900, 420, 876.0),
+        # Llama 3.1 8B (Groq) — gap: cheapest, fastest, lower quality
+        ("llama-3.1-8b-instant", "gap", "ff4caccfcf86",
+         7, 3, 0.52, 0.61, 0.56, 0.11,
+         0.0009, 9.4, 41.6, 1200, 3800,
+         3800, 740, 2140.0),
+    ]
+    conn.executemany("""
+        INSERT OR IGNORE INTO model_registry
+          (model, agent_type, prompt_hash, run_count, failure_count,
+           avg_precision, avg_recall, avg_f1, avg_hallucination_rate,
+           avg_cost_usd, avg_steps, avg_duration_s,
+           p50_latency_ms, p95_latency_ms,
+           avg_input_tokens, avg_output_tokens, avg_throughput_tps,
+           updated_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    """, [(*r, now) for r in rows])
+
+
 def seed():
     WORKSPACES.mkdir(parents=True, exist_ok=True)
     for service_id, team in SAMPLE_TEAMS.items():
@@ -331,6 +395,8 @@ def seed():
             ingest_trace(json.loads(path.read_text(encoding="utf-8")))
         except Exception:
             pass
+    with connect() as conn:
+        _seed_model_performance(conn)
 
 
 def seed_if_empty():
@@ -374,8 +440,11 @@ def service_summary(conn, service):
     latest = _decode_assessment(rows[0]) if rows else None
     baseline = _rows(conn, "SELECT score FROM assessments WHERE service_id=? ORDER BY id LIMIT 1", service["id"])
     runs = _rows(conn, "SELECT * FROM task_runs WHERE service_id=? ORDER BY id DESC LIMIT 1", service["id"])
-    counts = _rows(conn, "SELECT severity, COUNT(*) n FROM findings WHERE service_id=? AND status!='verified' GROUP BY severity",
-                   service["id"])
+    counts = _rows(conn,
+        "SELECT severity, status, COUNT(*) n FROM findings WHERE service_id=? AND status NOT IN ('verified','wont_fix') GROUP BY severity, status",
+        service["id"])
+    needs_decision_count = sum(c["n"] for c in counts if c["status"] == "needs_decision")
+    cant_fix_count = sum(c["n"] for c in counts if c["status"] == "cant_fix")
     return {
         **service,
         "score": latest["score"] if latest else None,
@@ -387,6 +456,8 @@ def service_summary(conn, service):
         "latest_run": _decode_run(runs[0]) if runs else None,
         "open_findings": sum(c["n"] for c in counts),
         "blockers": sum(c["n"] for c in counts if c["severity"] == "blocker"),
+        "needs_decision": needs_decision_count,
+        "cant_fix": cant_fix_count,
     }
 
 
@@ -431,10 +502,68 @@ def list_findings(service_id=None, conn=None):
     return [_decode_finding(r) for r in rows]
 
 
+def flag_needs_decision(finding_id, suggestion: str):
+    """Mark a finding as needing a human decision before the fix agent can proceed."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE findings SET status='needs_decision', decision_suggestion=? WHERE id=?",
+            (suggestion[:1000], finding_id),
+        )
+        rows = _rows(conn, "SELECT service_id FROM findings WHERE id=?", finding_id)
+        if rows:
+            _event(conn, rows[0]["service_id"], finding_id, "needs_decision",
+                   "Fix agent flagged this for human input.")
+
+
+def flag_cant_fix(finding_id, instructions: str):
+    """Mark a finding as something the fix agent cannot do — human must act with given instructions."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE findings SET status='cant_fix', decision_suggestion=? WHERE id=?",
+            (instructions[:1000], finding_id),
+        )
+        rows = _rows(conn, "SELECT service_id FROM findings WHERE id=?", finding_id)
+        if rows:
+            _event(conn, rows[0]["service_id"], finding_id, "cant_fix",
+                   "Fix agent cannot resolve this — human action required.")
+
+
+def record_decision(finding_id: int, choice: str | None, wont_fix: bool = False, done: bool = False):
+    """Record a human decision on a needs_decision or cant_fix finding.
+
+    wont_fix=True → permanently skip (status: wont_fix).
+    done=True     → human manually fixed a cant_fix item; mark verified so fix agent skips it.
+    choice        → store the chosen option, flip back to open so fix agent picks it up.
+    """
+    with connect() as conn:
+        rows = _rows(conn, "SELECT * FROM findings WHERE id=?", finding_id)
+        if not rows:
+            return None
+        f = rows[0]
+        if wont_fix:
+            conn.execute("UPDATE findings SET status='wont_fix', decision_choice=? WHERE id=?",
+                         ("wont_fix", finding_id))
+            _event(conn, f["service_id"], finding_id, "wont_fix", "Human marked as won't fix.")
+        elif done:
+            conn.execute("UPDATE findings SET status='verified', verified_at=?, decision_choice='human_fixed' WHERE id=?",
+                         (now(), finding_id))
+            _event(conn, f["service_id"], finding_id, "human_fixed",
+                   "Human manually resolved this cant_fix item.")
+        else:
+            conn.execute(
+                "UPDATE findings SET status='open', decision_choice=? WHERE id=?",
+                (choice[:1000] if choice else "", finding_id),
+            )
+            _event(conn, f["service_id"], finding_id, "decided",
+                   f"Human chose: {(choice or '')[:200]}")
+    return True
+
+
 def transition_finding(finding_id, action, team=None):
     """Team-facing moves. Verification is deliberately not one of them."""
     moves = {"start": ("in_remediation", "Remediation started"),
-             "submit": ("awaiting_verification", "Fix submitted for verification")}
+             "submit": ("awaiting_verification", "Fix submitted for verification"),
+             "decide": ("open", "Human decision recorded — ready for fix agent")}
     with connect() as conn:
         rows = _rows(conn, "SELECT * FROM findings WHERE id=?", finding_id)
         if not rows:

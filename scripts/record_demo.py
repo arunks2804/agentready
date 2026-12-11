@@ -354,7 +354,7 @@ def run(args) -> Path | None:
             '<h2>Make every service agent-ready — and keep it that way</h2>'
             '<ul>'
             '<li><b>Reads Nova\'s service catalog</b> from Backstage — every service, its owner, and its maturity</li>'
-            '<li><b>Finds every gap</b> — rule-based checks for known facts, AI agent reads the README, API contract, and catalog entry</li>'
+            '<li><b>Finds every gap</b> — rule-based checks for known facts, a gap agent reads the README, API contract, and catalog entry</li>'
             '<li><b>Files a Jira story</b> for every gap automatically — nothing falls through the cracks</li>'
             '<li><b>Routes to the best model via Thompson Sampling</b> — a model is an LLM plus its full configuration; learns which combination wins per task</li>'
             '<li><b>Applies fixes via a fix agent</b> — reads the gaps, edits catalog entries, commits the change</li>'
@@ -363,7 +363,7 @@ def run(args) -> Path | None:
         )
         with Scene(d, "The proposition is simple: make every service agent-ready, and keep it that way. "
                       "AgentReady reads from Backstage, so it always knows who owns each service. "
-                      "It finds gaps two ways: rule-based checks for known facts, and an AI agent that reads the README, API contract, and catalog entry for semantic gaps. "
+                      "It finds gaps two ways: rule-based checks for known facts, and a gap agent that reads the README, API contract, and catalog entry for semantic gaps. "
                       "Every gap becomes a Jira story automatically. "
                       "The routing engine uses Thompson Sampling to pick the best model — and in AgentReady a model is an LLM plus its full configuration: the prompt, temperature, context window, all of it. Two runs on the same LLM with distinct settings are treated as separate models in the registry. "
                       "A fix agent then applies the fixes — reading the gaps, editing catalog entries and annotations, committing the change. "
@@ -671,51 +671,34 @@ def run(args) -> Path | None:
                 page.wait_for_timeout(2000)
 
         # ==================================================================
-        # STAGE 7 — Apply fixes
+        # STAGE 7 — Run fix agent
         # ==================================================================
 
-        d.stage_slide(7, "Applying the fixes", kicker="Fix Phase",
-                      bullets=["Fixes are applied to the actual service files",
-                                "Each fix is linked to the finding it resolves",
-                                "The team applies the fix — AgentReady doesn't self-merge"])
-        with Scene(d, "Stage six: applying fixes. We navigate back to findings and apply the fixes. "
-                      "In a real team, the developer makes the change. In this demo, we simulate the fix by applying "
-                      "a prepared change to the sample files.", pad=0.8):
+        d.stage_slide(7, "Fix agent applies the fixes", kicker="Fix Phase",
+                      bullets=["Fix agent reads each finding and edits the service files",
+                                "Creates missing docs, corrects contracts, adds config",
+                                "Every change is real — written to the actual repo"])
+        with Scene(d, "Stage six: the fix agent. It reads every open finding and applies targeted fixes — "
+                      "creating missing files, correcting contracts, adding required config. "
+                      "Every change is written to the actual service files.", pad=0.8):
             pass
         d.slide(None)
 
-        # Navigate to findings
+        # Navigate to findings and trigger real fix agent
         d.go("#/findings", "Findings")
+        with Scene(d, "We trigger the fix agent from the findings page. "
+                      "It runs against all open findings — both script checks and gap analysis gaps.", pad=0.5):
+            run_fix_btn = page.locator("#run-fix")
+            run_fix_btn.wait_for(timeout=10_000)
+            d.show("#run-fix")
+            page.wait_for_timeout(800)
+            d.click("#run-fix", settle=400)
 
-        # Apply available fixes
-        fix_titles = [
-            "API contract does not match the code",
-            "Template guide leaves out required steps",
-            "Service is registered in the catalog",
-            "Test command is documented",
-        ]
-        applied = 0
-        for title in fix_titles:
-            try:
-                finding = d.finding(title)
-                if finding.locator("[data-fix]").count() > 0:
-                    d.show(finding)
-                    if applied == 0:
-                        with Scene(d, f"Here's a finding with an available fix. Let's apply it.", pad=0.3):
-                            pass
-                    d.fix(title)
-                    applied += 1
-            except Exception:
-                continue
-
-        if applied > 0:
-            with Scene(d, f"Applied {applied} fix{'es' if applied > 1 else ''}. "
-                          "The findings move to 'awaiting verification' — they won't close until a reassessment confirms the fix held.", pad=0.5):
-                page.wait_for_timeout(2000)
-        else:
-            with Scene(d, "Fixes are applied to the service files. Each fix is linked to its finding. "
-                          "Nothing closes until reassessment confirms the change.", pad=0.5):
-                page.wait_for_timeout(2000)
+        # Wait for fix agent to complete
+        d.wait_agent_complete(timeout_ms=600_000)
+        with Scene(d, "Fix agent complete. Findings are now awaiting verification — "
+                      "they won't close until an independent reassessment confirms each fix held.", pad=0.5):
+            page.wait_for_timeout(2000)
 
         # ==================================================================
         # STAGE 8 — Reassess + Jira status update
@@ -724,11 +707,9 @@ def run(args) -> Path | None:
         d.stage_slide(8, "Reassess — did the fixes hold?", kicker="Verification",
                       bullets=["Script checks re-run against the updated files",
                                 "Agent re-checks the findings it raised",
-                                "Jira stories transition — <b>To Do → In Progress → Done</b>",
                                 "A gap only closes when reassessment confirms it"])
-        with Scene(d, "Stage seven: reassessment. A team can't close its own finding. "
-                      "Only an independent reassessment can verify a fix. "
-                      "When it does, the Jira story transitions automatically.", pad=0.8):
+        with Scene(d, "Stage seven: reassessment. A finding only closes when an independent reassessment confirms the fix held. "
+                      "The score reflects only verified improvements.", pad=0.8):
             pass
         d.slide(None)
 
@@ -920,7 +901,8 @@ def mux(video: Path, segments: list[tuple[float, Path]], out: Path) -> Path:
 
 
 def start_server():
-    env = {**os.environ, "AGENTREADY_VAR": tempfile.mkdtemp(prefix="agentready-demo-")}
+    env = {**os.environ, "AGENTREADY_VAR": tempfile.mkdtemp(prefix="agentready-demo-"),
+           "AGENTREADY_PROVIDER": "nvidia"}
     server = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(PORT), "--log-level", "warning"],
         cwd=ROOT, env=env,
@@ -928,11 +910,25 @@ def start_server():
     for _ in range(100):
         try:
             urllib.request.urlopen(BASE + "/api/dimensions", timeout=1)
-            return server
+            break
         except OSError:
             time.sleep(0.2)
-    server.terminate()
-    raise RuntimeError("App did not start")
+    else:
+        server.terminate()
+        raise RuntimeError("App did not start")
+    # Restrict router to NVIDIA models only so gap + fix agents use Nemotron
+    import json as _json
+    req = urllib.request.Request(
+        BASE + "/api/settings",
+        data=_json.dumps({"allowed_models": [
+            "nvidia/nemotron-3.5-lightning-30b-a3b",
+            "nvidia/nemotron-3.5-super-vl-120b-a12b",
+        ]}).encode(),
+        headers={"Content-Type": "application/json"},
+        method="PUT",
+    )
+    urllib.request.urlopen(req, timeout=5)
+    return server
 
 
 if __name__ == "__main__":

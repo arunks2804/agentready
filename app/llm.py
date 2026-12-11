@@ -49,6 +49,32 @@ RATE_LIMITS: dict[str, int] = {
 _rate_lock = threading.Lock()
 _request_times: dict[str, deque] = {}
 
+# Daily quota exhaustion tracking — reset at midnight UTC.
+# When a provider returns a daily-limit 429, it is added here and excluded
+# from routing until the next UTC day.
+_daily_exhausted: set[str] = set()
+_exhausted_day: int = -1  # UTC day number when _daily_exhausted was last reset
+
+
+def _daily_exhausted_reset():
+    """Reset the exhausted set at the start of a new UTC day."""
+    global _exhausted_day
+    today = time.gmtime().tm_yday
+    if today != _exhausted_day:
+        _daily_exhausted.clear()
+        _exhausted_day = today
+
+
+def mark_daily_exhausted(provider: str):
+    """Mark a provider as having hit its daily quota."""
+    _daily_exhausted_reset()
+    _daily_exhausted.add(provider)
+
+
+def is_daily_exhausted(provider: str) -> bool:
+    _daily_exhausted_reset()
+    return provider in _daily_exhausted
+
 
 def _rate_limit(provider: str) -> None:
     limit = RATE_LIMITS.get(provider)
@@ -142,7 +168,7 @@ def route_model(settings: dict, task: str) -> str:
                 except ImportError:
                     continue
             has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
-            if has_key:
+            if has_key and not is_daily_exhausted(pname):
                 pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
     if not pool:
         provider = settings.get("provider", "ollama")
@@ -286,6 +312,32 @@ def _provider_for_model(model: str) -> str:
         if any(m["name"] == model for m in pinfo["models"]):
             return pname
     return ""
+
+
+def _daily_fallback(exhausted_provider: str, settings: dict, messages: list,
+                    tools: list, schema) -> dict | None:
+    """Try the same call on a different provider when daily limit is hit.
+
+    Picks the best available model from any non-exhausted provider that has
+    an API key configured and returns its response, or None if no fallback exists.
+    """
+    for pname, pinfo in PROVIDERS.items():
+        if pname in ("ollama", "bedrock", exhausted_provider):
+            continue
+        if is_daily_exhausted(pname):
+            continue
+        has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
+        if not has_key:
+            continue
+        candidates = [m["name"] for m in pinfo["models"] if m.get("usable", True)]
+        if not candidates:
+            continue
+        fallback_model = candidates[0]
+        try:
+            return _openai_chat(settings, fallback_model, messages, tools, schema, provider=pname)
+        except LLMError:
+            mark_daily_exhausted(pname)
+    return None
 
 
 def chat(settings: dict, model: str, messages: list, tools: list, schema=None) -> dict:
@@ -557,11 +609,20 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
                 time.sleep(62)
                 continue
             if e.code == 402 and provider == "nvidia":
+                mark_daily_exhausted("nvidia")
+                fallback = _daily_fallback(provider, settings, messages, tools, schema)
+                if fallback is not None:
+                    return fallback
                 raise LLMError(
                     "NVIDIA free credits exhausted. Add a payment method at build.nvidia.com "
                     "to continue, or switch to Groq or Bedrock in Settings."
                 ) from e
             if e.code == 429 and provider == "groq" and "day" in detail.lower() and not is_itpm:
+                mark_daily_exhausted("groq")
+                # Try falling back to another provider before giving up
+                fallback = _daily_fallback(provider, settings, messages, tools, schema)
+                if fallback is not None:
+                    return fallback
                 raise LLMError(
                     "Groq daily request limit reached. Free tier resets at midnight UTC. "
                     "Upgrade at console.groq.com or switch provider in Settings."

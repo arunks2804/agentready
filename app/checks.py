@@ -12,6 +12,7 @@ DIMENSIONS = [
     ("debugging", "Debugging and observability"),
     ("delivery", "Delivery workflow"),
     ("task_context", "Task context"),
+    ("security", "Security"),
 ]
 SEVERITY_WEIGHT = {"high": 3, "medium": 2, "low": 1}
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
@@ -231,6 +232,73 @@ def check_issue_template(repo):
     return has_criteria, [file_evidence(templates[0], detail)]
 
 
+README_TECH_MARKERS = [
+    ("Stripe", ["stripe"]),
+    ("PostgreSQL", ["sqlalchemy", "psycopg", "asyncpg", "pg8000"]),
+    ("MySQL", ["pymysql", "mysqlclient", "aiomysql"]),
+    ("MongoDB", ["pymongo", "motor"]),
+    ("Redis", ["redis"]),
+    ("JWT", ["jwt", "jose", "pyjwt"]),
+    ("Kafka", ["kafka", "confluent_kafka"]),
+    ("Elasticsearch", ["elasticsearch", "opensearch"]),
+    ("Celery", ["celery"]),
+    ("SQLite", ["sqlite3", "aiosqlite"]),
+]
+
+
+def check_readme_code_alignment(repo):
+    readme_rel = repo.has("README.md")
+    if not readme_rel:
+        return True, [absent_evidence("No README to check for contradictions.")]
+    readme_text = repo.read(readme_rel).lower()
+    src_text = "".join(repo.read(f) for f in repo.source_files()).lower()
+    if not src_text:
+        return True, [absent_evidence("No source files to compare against README.")]
+    contradictions = []
+    for tech, markers in README_TECH_MARKERS:
+        if tech.lower() in readme_text and not any(m in src_text for m in markers):
+            contradictions.append(
+                file_evidence(readme_rel,
+                    f"README mentions {tech} but no {markers[0]} import found in source code.")
+            )
+    if contradictions:
+        return False, contradictions
+    return True, [file_evidence(readme_rel, "README technology claims match source code imports.")]
+
+
+def check_env_example(repo):
+    docs = repo.docs_text().lower()
+    setup_refs = any(phrase in docs for phrase in
+                     ["env.example", ".env.example", "cp .env", "copy .env"])
+    has_env_example = repo.has(".env.example", ".env.sample", "env.example")
+    if setup_refs and not has_env_example:
+        return False, [absent_evidence(
+            "Setup docs reference .env.example but the file does not exist in the repo.")]
+    if has_env_example:
+        return True, [file_evidence(has_env_example, ".env.example is present for local setup.")]
+    return True, [absent_evidence("No .env.example referenced or needed.")]
+
+
+SECRET_PATTERNS = re.compile(
+    r'(?:password|passwd|api_key|apikey|secret_key|auth_token|access_token)\s*=\s*["\'][^"\']{6,}["\']'
+    r'|(?:postgresql|mysql|mongodb|redis)://\w+:\w+@'
+    r'|AKIA[0-9A-Z]{16}'
+    r'|Bearer\s+[a-zA-Z0-9\-_]{20,}',
+    re.IGNORECASE
+)
+
+
+def check_secrets(repo):
+    hits = []
+    for rel in repo.source_files():
+        for number, line in enumerate(repo.read(rel).splitlines(), 1):
+            if SECRET_PATTERNS.search(line):
+                hits.append((rel, number, line.strip()[:100]))
+    if hits:
+        return False, [file_evidence(r, f"Possible hardcoded secret: {l}", n) for r, n, l in hits[:3]]
+    return True, [absent_evidence("No obvious hardcoded secrets found in source files.")]
+
+
 CHECKS = [
     ("catalog_entry", "discovery", "high", "Service is registered in the catalog", check_catalog,
      "Add catalog-info.yaml with name, owner and a description of what the service does."),
@@ -266,6 +334,14 @@ CHECKS = [
      "State review and release requirements in CONTRIBUTING.md."),
     ("issue_template", "task_context", "medium", "Tickets capture acceptance criteria", check_issue_template,
      "Add an issue template with an acceptance criteria section."),
+    ("no_hardcoded_secrets", "security", "high", "No hardcoded secrets in source", check_secrets,
+     "Move credentials to environment variables and document them in .env.example."),
+    ("readme_code_alignment", "code_understanding", "high",
+     "README technology claims match source code", check_readme_code_alignment,
+     "Remove or update README claims that describe a tech stack not present in the source code."),
+    ("env_example_present", "build_environment", "medium",
+     ".env.example exists when setup docs reference it", check_env_example,
+     "Add .env.example listing all required environment variables so contributors can get started."),
 ]
 CHECK_INDEX = {c[0]: c for c in CHECKS}
 
