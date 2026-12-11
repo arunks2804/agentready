@@ -8,7 +8,9 @@
 
 Setup and run instructions are in [README.md](README.md).
 
-**▶ [Watch the product walkthrough (4:03, with sound)](https://arunks2804.github.io/agentready/demo/agentready-v4.mp4)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). One click of Scan & Fix on the Nova Payments Service: script checks, semantic checks, human review of findings, and the model registry.
+[![AgentReady product walkthrough, click to play](docs/demo/agentready-v4-poster.jpg)](https://arunks2804.github.io/agentready/)
+
+**▶ [Watch the product walkthrough (4:03, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). One click of Scan & Fix on the Nova Payments Service: script checks, semantic checks, human review of findings, and the model registry.
 
 ---
 

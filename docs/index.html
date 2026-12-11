@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AgentReady Demo</title>
+  <title>AgentReady — Product walkthrough</title>
   <meta name="description" content="Narrated product demo of AgentReady — service readiness platform for AI coding agents.">
   <style>
     :root {
@@ -94,33 +94,33 @@
   <main>
 
     <!-- ── header ── -->
-    <div class="kicker">Product demo · 7 minutes · British voiceover</div>
+    <div class="kicker">Product walkthrough · 4 minutes · British voiceover</div>
     <h1>AgentReady</h1>
-    <p class="lead">Scripts tell you what is missing. The agent tells you what is misleading. AgentReady scans each service before an AI coding agent is assigned — finds documentation that contradicts the code, applies a targeted correction, and verifies the fix closed the gap.</p>
+    <p class="lead">Scripts check that the right files are there. A LangGraph agent reads them and judges whether they are good enough. AgentReady scans each service before an AI coding agent is assigned, sends every gap to a human to decide, and lets a Fix Agent close the approved ones.</p>
 
     <!-- ── video ── -->
     <div class="player">
-      <video controls preload="metadata" playsinline>
-        <source src="demo/agentready-demo-vo.mp4" type="video/mp4">
-        Your browser can't play this video. <a href="demo/agentready-demo-vo.mp4">Download the MP4</a>.
+      <video controls preload="metadata" playsinline poster="demo/agentready-v4-poster.jpg">
+        <source src="demo/agentready-v4.mp4" type="video/mp4">
+        Your browser can't play this video. <a href="demo/agentready-v4.mp4">Download the MP4</a>.
       </video>
     </div>
     <div class="meta">
-      <span>1440×900 · AI-generated voiceover (Piper, en-GB-cori-high)</span>
-      <span>Live recording of the working application</span>
+      <span>1920×1080 · AI-generated voiceover (Piper, en-GB-cori-high)</span>
+      <span>Every screen is from the running application</span>
     </div>
 
     <!-- ── problem / proposition ── -->
     <div class="framing">
       <div class="frame-card">
         <h2>The problem</h2>
-        <p>AI coding agents read documentation before writing code. A README that describes Stripe for card processing and PostgreSQL via SQLAlchemy will cause an agent to generate a full integration — connection pooling, migrations, error handling — for infrastructure that does not exist in the codebase.</p>
-        <p>Static script checks can tell you a spec file is missing. They cannot read meaning. They cannot tell you that the documentation is actively misleading.</p>
+        <p>AI coding agents read a service's documentation, contracts and setup before they write code. When those are missing, out of date or misleading, the agent builds the wrong thing, and you only find out after it fails.</p>
+        <p>Script checks can tell you a file is missing. They can't tell you whether what is there is any good.</p>
       </div>
       <div class="frame-card">
         <h2>The proposition</h2>
-        <p>AgentReady runs before you assign a coding agent. Seventeen automated checks run in seconds and score the service on structural readiness. Then a gap analysis agent reads every file — README, OpenAPI spec, source, tests — and surfaces contradictions that no script can find.</p>
-        <p>When a gap is found, a fix agent writes a targeted correction. A recheck agent verifies the correction is in the file. The finding closes. The documentation is now truthful. The coding agent can work.</p>
+        <p>AgentReady runs before you assign a coding agent. Twenty script checks run in seconds. Then a Gap Analysis Agent, built in LangGraph, runs twenty-one semantic checks that read the content itself.</p>
+        <p>Every gap becomes a finding with evidence, a proposed fix and a Jira ticket. A human approves or edits each fix, the Fix Agent makes the change, and a finding closes only when reassessment confirms it.</p>
       </div>
     </div>
 
@@ -130,57 +130,64 @@
       <li>
         <div class="stage-num">1</div>
         <div class="stage-body">
-          <strong>The catalog</strong>
-          <span>Seven Nova microservices registered in Backstage — payments, treasury, FX, settlement, identity, ledger, fraud. Each has an owner, tier, and lifecycle. They look complete from the outside.</span>
+          <strong>The problem <span style="opacity:.6;font-weight:400">· 0:00</span></strong>
+          <span>AI coding agents assume a service is ready for them. Docs are missing, API contracts drift from the code, CI isn't defined, and you only find out after the agent fails.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">2</div>
         <div class="stage-body">
-          <strong>The script score</strong>
-          <span>17 automated checks run in seconds: does an OpenAPI spec exist? Is there a test command? A CI configuration? A contributing guide? The payments service scores 7 of 17. Ten findings are open before the agent runs a single step.</span>
+          <strong>AgentReady <span style="opacity:.6;font-weight:400">· 0:16</span></strong>
+          <span>It scans a service's code repository, from GitHub or a local folder, with 20 script checks and 21 semantic checks, then a Fix Agent closes gaps, with a human deciding anything that needs judgement.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">3</div>
         <div class="stage-body">
-          <strong>The gap agent</strong>
-          <span>Thompson Sampling picks a model from the pool based on prior success rates. The agent reads every file in the repository and surfaces what scripts cannot measure: not what is absent, but what is wrong.</span>
+          <strong>The example <span style="opacity:.6;font-weight:400">· 0:35</span></strong>
+          <span>The Nova Payments Service: payments, status checks and refunds. Python and FastAPI, three API endpoints, owned by team-payments, and listed in Backstage from the catalog-info.yaml in its repo, which AgentReady checks too.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">4</div>
         <div class="stage-body">
-          <strong>The live trace</strong>
-          <span>Click the running row to watch the trace accumulate in real time — which files were read, which tools were called, what the agent concluded at each step. Every run is fully auditable after the fact.</span>
+          <strong>One click: Scan &amp; Fix <span style="opacity:.6;font-weight:400">· 1:01</span></strong>
+          <span>The whole pipeline runs from one button. The first scan passes 16 of 20 script checks, the Fix Agent closes the 4 it can fix on its own, and 6 semantic gaps go to a human.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">5</div>
         <div class="stage-body">
-          <strong>The finding</strong>
-          <span>High severity. The README.md lists Stripe for card processing and PostgreSQL via SQLAlchemy. The actual source code uses a plain in-memory dictionary. No Stripe client. No database. A coding agent following the README would generate integrations for infrastructure that does not exist.</span>
+          <strong>20 script checks, 9 areas <span style="opacity:.6;font-weight:400">· 1:20</span></strong>
+          <span>Fast and model-free: is the file, section, keyword or code pattern there? For example a CODEOWNERS file, a Setup heading, or acceptance criteria in the issue template. They don't judge whether the content is any good.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">6</div>
         <div class="stage-body">
-          <strong>The fix agent</strong>
-          <span>The fix agent reads the finding, reads the files, and rewrites the misleading section of README.md. Four steps. The diff is reviewable by the owning team before the next agent run is assigned.</span>
+          <strong>21 semantic checks in LangGraph <span style="opacity:.6;font-weight:400">· 1:45</span></strong>
+          <span>An LLM reads the content itself. 17 quality checks ask whether each item is good enough for a coding agent; 4 go deeper: API drift, downstream dependencies, observability and subtle secrets.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">7</div>
         <div class="stage-body">
-          <strong>The reassessment</strong>
-          <span>Scripts rerun. A recheck agent reads the file and confirms the correction is present. The finding closes. The score improves. The documentation is now consistent with the code.</span>
+          <strong>Script passed, agent disagreed <span style="opacity:.6;font-weight:400">· 2:09</span></strong>
+          <span>The script finds examples in the API contract. The Gap Analysis Agent reads it and finds no example values in any schema and no response schema for refunds, quotes its evidence and opens Jira ticket AG-1832.</span>
         </div>
       </li>
       <li>
         <div class="stage-num">8</div>
         <div class="stage-body">
-          <strong>The run history</strong>
-          <span>All three agent runs in one view: gap, fix, recheck. Each row expands to its full trace. Thompson Sampling updates the model posterior after every run — precision, recall, and cost all feed the routing decision.</span>
+          <strong>Humans decide <span style="opacity:.6;font-weight:400">· 2:31</span></strong>
+          <span>Every gap is a finding with evidence, a proposed fix and a Jira ticket. The engineer approves fixes, edits one to add a 409 double-refund example, and keeps one for a manual fix. One click sends the approved findings to the Fix Agent.</span>
+        </div>
+      </li>
+      <li>
+        <div class="stage-num">9</div>
+        <div class="stage-body">
+          <strong>Model registry <span style="opacity:.6;font-weight:400">· 3:15</span></strong>
+          <span>A model is a model family, such as Nemotron Super 120B, plus a version: a hash of its prompt, settings and provider. Each version keeps its own track record, and a Thompson-sampling router picks the version for each agent. NVIDIA and Groq run today.</span>
         </div>
       </li>
     </ol>
@@ -189,10 +196,10 @@
     <div class="links">
       <a class="primary" href="https://github.com/arunks2804/agentready">View the repository</a>
       <a href="https://github.com/arunks2804/agentready/blob/main/PRODUCT_BRIEF.md">Read the Product Brief</a>
-      <a href="demo/agentready-demo-vo.mp4" download>Download the MP4</a>
+      <a href="demo/agentready-v4.mp4" download>Download the MP4</a>
     </div>
 
-    <p class="note">The voiceover is AI-generated (Piper, en-GB-cori-high). All application footage is a live recording. Every finding, score, and trace shown is computed by the running system.</p>
+    <p class="note">The voiceover is AI-generated (Piper, en-GB-cori-high). Every screen is a capture of the running application, and every finding and score shown was computed by it.</p>
 
   </main>
 </body>

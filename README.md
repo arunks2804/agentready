@@ -4,9 +4,9 @@ Checks whether a service is ready for AI coding agents **before** work is assign
 
 **This is a local prototype.** Real mode is the default: the Gap Analysis and Fix agents call real models. The Coding Agent runs but is not reliable yet. Simulation mode (prepared agent data) is under **Settings**.
 
-**▶ [Watch the product walkthrough (4:03, 1080p, with sound)](https://arunks2804.github.io/agentready/demo/agentready-v4.mp4)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). It follows the Nova Payments Service through one click of **Scan & Fix**: 20 script checks, 21 semantic checks, a human reviewing and editing findings, and the model registry. Every screen comes from the running app. The voiceover is AI-generated (Piper, run locally).
+[![AgentReady product walkthrough, click to play](docs/demo/agentready-v4-poster.jpg)](https://arunks2804.github.io/agentready/)
 
-Earlier recording: [![AgentReady demo, earlier recording](docs/demo/agentready-demo-preview.gif)](https://arunks2804.github.io/agentready/) [narrated demo (2:49)](https://arunks2804.github.io/agentready/) · [MP4](docs/demo/agentready-demo.mp4).
+**▶ [Watch the product walkthrough (4:03, 1080p, with sound)](https://arunks2804.github.io/agentready/)** · [MP4 in the repo](docs/demo/agentready-v4.mp4). It follows the Nova Payments Service through one click of **Scan & Fix**: 20 script checks, 21 semantic checks, a human reviewing and editing findings, and the model registry. Every screen comes from the running app. The voiceover is AI-generated (Piper, run locally).
 
 📄 [PRODUCT_BRIEF.md](PRODUCT_BRIEF.md) covers the product and its scope. 🎬 [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md) gives a click-by-click script. 📊 [docs/examples/SUMMARY.md](docs/examples/SUMMARY.md) has the real model results.
 
