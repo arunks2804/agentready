@@ -8,43 +8,37 @@ import subprocess
 import threading
 from pathlib import Path
 
-from . import agents, checks, eval as eval_mod, fix_agent, gap_graph, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
+from . import agents, checks, eval as eval_mod, fix_agent, model_config, gap_graph, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
 from .agents import GAP_SYSTEM, CODING_SYSTEM
 from .fix_agent import FIX_SYSTEM
 
-def _prompt_hash(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()[:12]
-
-# System-prompt-only hashes (used as fallback / base component).
-PROMPT_HASHES = {
-    "gap":     _prompt_hash(GAP_SYSTEM),
-    "recheck": _prompt_hash(GAP_SYSTEM),
-    "fix":     _prompt_hash(FIX_SYSTEM),
-    "coding":  _prompt_hash(CODING_SYSTEM),
-}
-
-
 def config_hash(kind: str, settings: dict) -> str:
-    """Fingerprint the full agent configuration.
+    """Version id of the configuration these settings run with (see model_config)."""
+    return model_config.config_hash(model_config.build_config(kind, settings))
 
-    A "model" in AgentReady is an LLM plus its complete configuration:
-    system prompt, inference parameters, and provider endpoint.  Two runs
-    that differ on any of these dimensions are treated as distinct agents
-    and build separate performance histories in the registry.
-    """
-    import json as _json
-    cfg = {
-        "prompt_hash": PROMPT_HASHES.get(kind, "unknown"),
-        "temperature": 0.1,                              # hardcoded in llm.py
-        "num_predict": settings.get("num_predict", 1500),
-        "num_ctx":     settings.get("num_ctx", 12288),
-        "think":       settings.get("think"),            # None / True / False
-        "provider":    settings.get("provider", "ollama"),
-    }
-    blob = _json.dumps(cfg, sort_keys=True)
-    return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
-ANALYSIS_REPLY_TOKENS = 5000
+# The router picks a model version per agent type; recheck and diagnose reuse
+# the gap agent's LLM but keep their own prompts, so they run its current config.
+VERSIONED_KINDS = ("gap", "fix", "coding")
+
+
+def _route(settings):
+    """Pick a model version (LLM + configuration) for each agent type."""
+    out = {}
+    for kind in VERSIONED_KINDS:
+        version = llm.route_version(settings, kind)
+        out[f"{kind}_version"] = version
+        out[f"{kind}_model"] = version["model"] if version else ""
+    return out
+
+
+def _run_settings(settings, kind, model):
+    """Settings for one run: the routed version's exact config for this LLM."""
+    version = settings.get(f"{kind}_version") if kind in VERSIONED_KINDS else None
+    return model_config.apply_version(settings, kind, version, model)
+
+
+ANALYSIS_REPLY_TOKENS = model_config.ANALYSIS_REPLY_TOKENS
 
 _thread = None
 _lock = threading.Lock()
@@ -70,22 +64,18 @@ def llm_status():
     if provider == "ollama":
         usable = [m["name"] for m in status["models"] if m.get("usable")]
         resolved = _resolved_ollama(settings, usable)
-        gap_model = llm.route_model(resolved, "gap")
-        fix_model = llm.route_model(resolved, "fix")
-        coding_model = llm.route_model(resolved, "coding")
     else:
-        gap_model = llm.route_model(settings, "gap")
-        fix_model = llm.route_model(settings, "fix")
-        coding_model = llm.route_model(settings, "coding")
         resolved = settings
+    routed = _route(resolved)
     return {**status, "settings": resolved, "sandbox": sandbox.available(), "running": busy(),
             "providers": {k: v["models"] for k, v in llm.PROVIDERS.items()},
             "provider_labels": {k: v["label"] for k, v in llm.PROVIDERS.items()},
             "rate_limits": llm.RATE_LIMITS,
             "model_profiles": llm.MODEL_PROFILE,
-            "gap_model": gap_model,
-            "fix_model": fix_model,
-            "coding_model": coding_model}
+            "gap_model": routed["gap_model"],
+            "fix_model": routed["fix_model"],
+            "coding_model": routed["coding_model"],
+            "versions": {k: (routed[f"{k}_version"] or {}).get("config_hash") for k in VERSIONED_KINDS}}
 
 
 def _resolved_ollama(settings, usable):
@@ -108,27 +98,19 @@ def live_settings():
         s = _resolved_ollama(settings, usable)
         if not s["allowed_models"]:
             raise JobError("No installed Ollama model can call tools.")
-        s["gap_model"] = llm.route_model(s, "gap")
-        s["coding_model"] = llm.route_model(s, "coding")
         s["thinking_models"] = sorted(m["name"] for m in models if "thinking" in (m.get("capabilities") or []))
-        return s
+        return {**s, **_route(s)}
     status = llm.provider_status(settings)
     if not status["connected"]:
         raise JobError(status["error"])
-    gap_model = llm.route_model(settings, "gap")
-    fix_model = llm.route_model(settings, "fix")
-    coding_model = llm.route_model(settings, "coding")
-    if not gap_model:
+    s = {**settings, "thinking_models": []}
+    routed = _route(s)
+    if not routed["gap_model"]:
         raise JobError("No models available. Enable at least one model in Settings.")
-    return {**settings, "gap_model": gap_model, "fix_model": fix_model, "coding_model": coding_model, "thinking_models": []}
+    return {**s, **routed}
 
 
-def _settings_for(settings, kind, model):
-    if model not in settings.get("thinking_models", []):
-        return {**settings, "think": None}
-    if kind == "coding":
-        return {**settings, "think": False}
-    return {**settings, "think": True, "num_predict": max(settings["num_predict"], ANALYSIS_REPLY_TOKENS)}
+_settings_for = model_config.settings_for
 
 
 def start(service, kind, source_run_id=None, task=None, finding_ids=None, fix_instructions=None):
@@ -182,7 +164,7 @@ def start_real(service, kind, source_run_id, task=None, finding_ids=None, fix_in
             model = settings.get("fix_model") or settings["gap_model"]
         else:
             model = settings["gap_model"]
-        settings = _settings_for(settings, kind, model)
+        settings = _run_settings(settings, kind, model)
         title = TITLES[kind](service)
         if kind == "coding" and task:
             title = f"Coding: {task.get('id', '')} {task.get('title', '')}".strip()
@@ -207,7 +189,8 @@ def _run(service, kind, run_id, settings, source, runners, task=None, finding_id
         store.save_trace(run_id, trace)
         tracer.step(entry)
 
-    cfg_hash = config_hash(kind, settings)
+    cfg = model_config.build_config(kind, settings)
+    cfg_hash = model_config.config_hash(cfg)
     try:
         runner_kwargs = {"task": task} if kind == "coding" and task else {}
         if kind == "fix" and finding_ids is not None:
@@ -238,7 +221,7 @@ def _run(service, kind, run_id, settings, source, runners, task=None, finding_id
                     tracer.log_eval(er.precision, er.recall, er.f1,
                                     len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
             if model:
-                store.upsert_model_registry(model, kind, cfg_hash)
+                store.upsert_model_registry(model, kind, cfg_hash, cfg)
         except Exception:
             pass  # registry/eval scoring is best-effort; never crash a run
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
@@ -251,21 +234,21 @@ def _run(service, kind, run_id, settings, source, runners, task=None, finding_id
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, cfg_hash)
+                store.upsert_model_registry(model, kind, cfg_hash, cfg)
         except Exception:
             pass
     except Exception as error:  # A crashed run must never be left looking like it is still running.
         import traceback as _tb
         msg = f"Unexpected failure: {error}\n{_tb.format_exc()}"
         tracer.finish("error", totals, error=msg)
-        store.finish_agent_run(run_id, "error", error=msg, system_prompt_hash=prompt_hash)
+        store.finish_agent_run(run_id, "error", error=msg, system_prompt_hash=cfg_hash)
         try:
             model = (store.get_agent_run(run_id) or {}).get("model") or ""
             is_infra_error = any(s in msg.lower() for s in
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, cfg_hash)
+                store.upsert_model_registry(model, kind, cfg_hash, cfg)
         except Exception:
             pass
 
@@ -546,7 +529,7 @@ def run_fix(service, run_id, settings, source, record, totals=None, finding_ids=
         open_findings = [f for f in open_findings if f["id"] in finding_ids]
     if not open_findings:
         return "completed", {"note": "No open findings to fix.", "outcomes": []}
-    model = settings.get("gap_model", settings.get("coding_model", ""))
+    model = settings.get("fix_model") or settings.get("gap_model") or settings.get("coding_model", "")
     outcomes = []
     for finding in open_findings:
         jira_key = finding.get("jira_key")
@@ -646,6 +629,8 @@ def start_pipeline(service):
         if busy():
             raise JobError("An agent is already running.")
         settings = live_settings()
+        settings = {**_run_settings(settings, "gap", settings["gap_model"]),
+                    "_routed": settings}  # fix rounds start again from the routed settings
         run_id = store.create_agent_run(service["id"], "gap", TITLES["gap"](service),
                                         settings["gap_model"])
         _thread = threading.Thread(
@@ -655,6 +640,30 @@ def start_pipeline(service):
         )
         _thread.start()
         return run_id
+
+
+INFRA_ERRORS = ("rate limit", "429", "timed out", "read operation timed out",
+                "daily request limit", "credits exhausted")
+
+
+def _register(service, run_id, kind, model, status, totals, cfg_hash, cfg, error=""):
+    """Score a finished pipeline run and update its model version's registry row,
+    the same way _run does, so Scan & Fix runs also train the router."""
+    try:
+        if status == "error" and any(s in error.lower() for s in INFRA_ERRORS):
+            return  # provider trouble says nothing about the model version
+        if kind == "gap" and totals.get("citation_attempts") is not None:
+            store.save_hallucination_stats(run_id, totals.get("hallucination_count", 0),
+                                           totals.get("citation_attempts", 0))
+        if kind == "gap" and status == "completed":
+            er = eval_mod.eval_from_findings(service["id"], store.list_findings(service_id=service["id"]))
+            if er.ground_truth:
+                store.save_eval_scores(run_id, er.precision, er.recall, er.f1,
+                                       len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
+        if model:
+            store.upsert_model_registry(model, kind, cfg_hash, cfg)
+    except Exception:
+        pass  # registry/eval scoring is best-effort; never crash a run
 
 
 def _run_pipeline(service, gap_run_id, settings):
@@ -670,15 +679,20 @@ def _run_pipeline(service, gap_run_id, settings):
         trace.append(entry)
         store.save_trace(gap_run_id, trace)
 
-    cfg_hash = config_hash("gap", settings)
+    cfg = model_config.build_config("gap", settings)
+    cfg_hash = model_config.config_hash(cfg)
     try:
         status, result = run_gap(service, gap_run_id, settings, None, record, totals)
         store.finish_agent_run(gap_run_id, status, result,
                                prompt_tokens=totals["prompt_tokens"],
                                completion_tokens=totals["completion_tokens"],
+                               cost_usd=llm.simulated_cost(settings["gap_model"], totals["prompt_tokens"],
+                                                           totals["completion_tokens"]),
                                system_prompt_hash=cfg_hash)
+        _register(service, gap_run_id, "gap", settings["gap_model"], status, totals, cfg_hash, cfg)
     except Exception as e:
         store.finish_agent_run(gap_run_id, "error", error=str(e), system_prompt_hash=cfg_hash)
+        _register(service, gap_run_id, "gap", settings["gap_model"], "error", totals, cfg_hash, cfg, str(e))
         return
 
     # 3. Fix rounds — keep fixing until nothing left or human input needed
@@ -690,7 +704,7 @@ def _run_pipeline(service, gap_run_id, settings):
             break
 
         fix_model = settings.get("fix_model") or settings["gap_model"]
-        fix_settings = _settings_for(settings, "fix", fix_model)
+        fix_settings = _run_settings(settings.get("_routed", settings), "fix", fix_model)
         fix_run_id = store.create_agent_run(service["id"], "fix", TITLES["fix"](service), fix_model)
         fix_trace: list = []
         fix_totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
@@ -699,15 +713,20 @@ def _run_pipeline(service, gap_run_id, settings):
             _fix_trace.append(entry)
             store.save_trace(_fix_run_id, _fix_trace)
 
-        fix_cfg_hash = config_hash("fix", fix_settings)
+        fix_cfg = model_config.build_config("fix", fix_settings)
+        fix_cfg_hash = model_config.config_hash(fix_cfg)
         try:
             fix_status, fix_result = run_fix(service, fix_run_id, fix_settings, None, fix_record, fix_totals)
             store.finish_agent_run(fix_run_id, fix_status, fix_result,
                                    prompt_tokens=fix_totals["prompt_tokens"],
                                    completion_tokens=fix_totals["completion_tokens"],
+                                   cost_usd=llm.simulated_cost(fix_model, fix_totals["prompt_tokens"],
+                                                               fix_totals["completion_tokens"]),
                                    system_prompt_hash=fix_cfg_hash)
+            _register(service, fix_run_id, "fix", fix_model, fix_status, fix_totals, fix_cfg_hash, fix_cfg)
         except Exception as e:
             store.finish_agent_run(fix_run_id, "error", error=str(e), system_prompt_hash=fix_cfg_hash)
+            _register(service, fix_run_id, "fix", fix_model, "error", fix_totals, fix_cfg_hash, fix_cfg, str(e))
             break
 
         # Pause if any findings now need human input — let the human act then reassess

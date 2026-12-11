@@ -138,76 +138,107 @@ MODEL_PROFILE: dict[str, dict] = {
 
 
 def route_model(settings: dict, task: str) -> str:
-    """Pick the best model for a task using Thompson Sampling.
+    """Name of the LLM in the model version the router picks (see route_version)."""
+    version = route_version(settings, task)
+    return version["model"] if version else ""
 
-    Each model maintains a Beta distribution over its quality, initialised from
-    model_registry (run_count, failure_count).  On every call we draw one sample
-    per candidate and pick the highest draw.
 
-    New models start at α=1, β=1 (flat — anything is possible) so they naturally
-    get tried early and compete on measured quality once they have a track record.
-    Established models with high success rates draw high values most of the time
-    but not always, preventing permanent lock-in and allowing self-correction when
-    a model degrades.
-
-    Falls back to static MODEL_PROFILE greedy selection if the registry is empty.
-    """
-    import random
-
+def _model_pool(settings: dict) -> list[str]:
     allowed = settings.get("allowed_models") or []
     if allowed:
-        pool = allowed
-    else:
-        pool = []
-        for pname, pinfo in PROVIDERS.items():
-            if pname == "ollama":
+        return list(allowed)
+    pool = []
+    for pname, pinfo in PROVIDERS.items():
+        if pname == "ollama":
+            continue
+        if pname == "bedrock":
+            try:
+                import boto3  # noqa: F401
+            except ImportError:
                 continue
-            if pname == "bedrock":
-                try:
-                    import boto3  # noqa: F401
-                except ImportError:
-                    continue
-            has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
-            if has_key and not is_daily_exhausted(pname):
-                pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
+        has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
+        if has_key and not is_daily_exhausted(pname):
+            pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
     if not pool:
         provider = settings.get("provider", "ollama")
         pool = [m["name"] for m in PROVIDERS.get(provider, {}).get("models", [])]
-    if not pool:
-        return ""
+    return pool
 
-    # Map task → agent_type key used in model_registry
-    agent_type = task  # "gap", "fix", "coding" match kind stored in agent_runs
 
-    # Load registry stats for models in the pool
-    registry: dict[str, dict] = {}
+def version_candidates(settings: dict, task: str) -> list[dict]:
+    """Every model version the router may pick for this agent type.
+
+    A model version is an LLM plus one full configuration (system prompt,
+    inference parameters, provider); its config hash is the registry version
+    (v1, v2, ...).  Candidates are, for each LLM in the pool:
+      * the version it would run as with today's code and settings, scored on
+        that version's registry row if it has one, else unseen; and
+      * every earlier version in the registry whose configuration was stored,
+        so it can be run again exactly.
+    Each candidate is {"model", "config_hash", "config", "stats"}.
+    """
+    from . import model_config
+    pool = _model_pool(settings)
+    rows: dict[tuple[str, str], dict] = {}
     try:
         from . import store as _store
-        rows = _store.list_model_registry()
-        for row in rows:
-            if row["agent_type"] == agent_type and row["model"] in pool:
-                registry[row["model"]] = dict(row)
+        for row in _store.list_model_registry():
+            if row["agent_type"] == task and row["model"] in pool:
+                rows[(row["model"], row["prompt_hash"])] = dict(row)
     except Exception:
-        pass  # registry unavailable — fall back to greedy below
+        pass  # registry unavailable: every version is scored as unseen
 
-    if registry or any(True for m in pool if m in registry):
+    candidates = []
+    for model in pool:
+        current = model_config.current_version(task, settings, model)
+        candidates.append({**current, "stats": rows.get((model, current["config_hash"]))})
+        for (row_model, row_hash), row in rows.items():
+            if row_model != model or row_hash == current["config_hash"]:
+                continue
+            try:
+                config = json.loads(row.get("config_json") or "")
+            except (TypeError, ValueError):
+                continue  # recorded before configs were stored: cannot be re-run exactly
+            candidates.append({"model": model, "config_hash": row_hash, "config": config, "stats": row})
+    return candidates
+
+
+def route_version(settings: dict, task: str) -> dict | None:
+    """Pick the model version (LLM + configuration) for a task by Thompson Sampling.
+
+    Each version keeps a Beta distribution over its quality from its own
+    registry row.  On every call we draw one sample per version and pick the
+    highest score.  Unseen versions start at Beta(1,1) (flat: anything is
+    possible), so they get tried early and then compete on their own record.
+    Established versions with high quality win most of the time but not
+    always, which avoids lock-in and lets the router notice a version degrading.
+
+    Falls back to static MODEL_PROFILE greedy selection of each LLM's current
+    version while no version has a track record.
+    """
+    import random
+
+    candidates = version_candidates(settings, task)
+    if not candidates:
+        return None
+
+    if any(c["stats"] for c in candidates):
         # Multi-objective Thompson Sampling:
         #   score = quality_sample * cost_factor^COST_W * speed_factor^LATENCY_W
         #
-        # quality_sample — Beta(successes+1, failures+1) draw; unseen models start
-        #   at Beta(1,1) so they get explored early and compete on evidence once seen.
-        # cost_factor    — min_cost_in_pool / model_cost; cheapest model gets 1.0.
+        # quality_sample: Beta(successes+1, failures+1) draw, successes F1-weighted.
+        # cost_factor:    min_cost_in_pool / version_cost; cheapest gets 1.0.
         #   Source: registry avg_cost_usd (measured), MODEL_PRICE proxy otherwise.
-        # speed_factor   — min_duration_in_pool / model_duration; fastest gets 1.0.
-        #   Source: registry avg_duration_s (measured), MODEL_PROFILE speed otherwise.
-        # Exponents keep quality dominant while still routing away from models that
-        # are consistently slow or expensive once their track record is established.
+        # speed_factor:   version_tps / max_tps; fastest gets 1.0.
+        #   Source: registry avg_throughput_tps (measured), MODEL_PROFILE otherwise.
+        # Exponents keep quality dominant while still routing away from versions
+        # that are consistently slow or expensive once they have a track record.
         COST_W    = 0.30
         LATENCY_W = 0.20
         _PROXY_TOKENS = (1500, 500)  # (input, output) token proxy for cost fallback
 
-        def _quality_sample(model: str) -> float:
-            row = registry.get(model)
+        def _quality_sample(c: dict) -> float:
+            row = c["stats"]
             if row:
                 run_count = row["run_count"] or 0
                 avg_f1 = row.get("avg_f1")
@@ -220,46 +251,38 @@ def route_model(settings: dict, task: str) -> str:
             else:
                 effective_successes = 0
                 effective_failures  = 0
-            alpha = effective_successes + 1  # Beta(1,1) flat prior for unseen models
-            beta  = effective_failures  + 1
-            return random.betavariate(alpha, beta)
+            return random.betavariate(effective_successes + 1, effective_failures + 1)
 
-        def _cost_estimate(model: str) -> float:
-            row = registry.get(model)
+        def _cost_estimate(c: dict) -> float:
+            row = c["stats"]
             if row and row.get("avg_cost_usd") is not None:
                 return max(row["avg_cost_usd"], 1e-9)
-            prices = MODEL_PRICE.get(model, {"input": 0.50, "output": 1.50})
+            prices = MODEL_PRICE.get(c["model"], {"input": 0.50, "output": 1.50})
             inp, out = _PROXY_TOKENS
             return max((inp * prices["input"] + out * prices["output"]) / 1_000_000, 1e-9)
 
-        def _throughput_estimate(model: str) -> float:
-            # Tokens/second: separates model hardware speed from output verbosity.
-            # Measured avg_throughput_tps preferred; fall back to MODEL_PROFILE speed
-            # (speed=3→~75 t/s proxy, speed=2→~50, speed=1→~25) for unseen models.
-            row = registry.get(model)
+        def _throughput_estimate(c: dict) -> float:
+            # Tokens/second separates hardware speed from output verbosity.
+            # Fall back to MODEL_PROFILE speed (3→~75 t/s, 2→~50, 1→~25).
+            row = c["stats"]
             if row and row.get("avg_throughput_tps") is not None:
                 return max(row["avg_throughput_tps"], 0.1)
-            speed = MODEL_PROFILE.get(model, {}).get("speed", 2)
-            return speed * 25.0  # rough proxy: 25 t/s per speed point
+            return MODEL_PROFILE.get(c["model"], {}).get("speed", 2) * 25.0
 
-        cost_estimates = {m: _cost_estimate(m)       for m in pool}
-        tps_estimates  = {m: _throughput_estimate(m) for m in pool}
-        min_cost   = min(cost_estimates.values())
-        max_tps    = max(tps_estimates.values())  # higher t/s is better → normalize to best
-
-        def _routing_score(model: str) -> float:
-            cost_factor  = (min_cost              / cost_estimates[model]) ** COST_W
-            speed_factor = (tps_estimates[model]  / max_tps)              ** LATENCY_W
-            return _quality_sample(model) * cost_factor * speed_factor
-
-        return max(pool, key=_routing_score)
-
-    # Fallback: static greedy (no registry data yet — first ever run)
-    dim = "reasoning" if task == "gap" else "coding"
-    return max(pool, key=lambda m: (
-        MODEL_PROFILE.get(m, {}).get(dim, 1),
-        MODEL_PROFILE.get(m, {}).get("speed", 1) * 0.1,
-    ))
+        costs = [_cost_estimate(c) for c in candidates]
+        tps   = [_throughput_estimate(c) for c in candidates]
+        min_cost, max_tps = min(costs), max(tps)
+        scores = [_quality_sample(c) * (min_cost / costs[i]) ** COST_W * (tps[i] / max_tps) ** LATENCY_W
+                  for i, c in enumerate(candidates)]
+        best = candidates[max(range(len(candidates)), key=scores.__getitem__)]
+    else:
+        # Fallback: static greedy over each LLM's current version (first ever run)
+        dim = "reasoning" if task == "gap" else "coding"
+        best = max(candidates, key=lambda c: (
+            MODEL_PROFILE.get(c["model"], {}).get(dim, 1),
+            MODEL_PROFILE.get(c["model"], {}).get("speed", 1) * 0.1,
+        ))
+    return {k: best[k] for k in ("model", "config_hash", "config")}
 
 PROVIDERS: dict[str, dict] = {
     "nvidia": {
