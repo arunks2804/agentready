@@ -4,22 +4,45 @@ Every question about a gap, from an assessment or from a failed coding task, com
 through here. Known problems go straight to scripts. Only unknown ones reach the agent.
 """
 import hashlib
+import subprocess
 import threading
 from pathlib import Path
 
-from . import agents, checks, eval as eval_mod, fix_agent, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
+from . import agents, checks, eval as eval_mod, fix_agent, gap_graph, jira_client, kg, langsmith_tracer, llm, ollama, probe, rag, sandbox, simulation, store
 from .agents import GAP_SYSTEM, CODING_SYSTEM
 from .fix_agent import FIX_SYSTEM
 
 def _prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
+# System-prompt-only hashes (used as fallback / base component).
 PROMPT_HASHES = {
     "gap":     _prompt_hash(GAP_SYSTEM),
     "recheck": _prompt_hash(GAP_SYSTEM),
     "fix":     _prompt_hash(FIX_SYSTEM),
     "coding":  _prompt_hash(CODING_SYSTEM),
 }
+
+
+def config_hash(kind: str, settings: dict) -> str:
+    """Fingerprint the full agent configuration.
+
+    A "model" in AgentReady is an LLM plus its complete configuration:
+    system prompt, inference parameters, and provider endpoint.  Two runs
+    that differ on any of these dimensions are treated as distinct agents
+    and build separate performance histories in the registry.
+    """
+    import json as _json
+    cfg = {
+        "prompt_hash": PROMPT_HASHES.get(kind, "unknown"),
+        "temperature": 0.1,                              # hardcoded in llm.py
+        "num_predict": settings.get("num_predict", 1500),
+        "num_ctx":     settings.get("num_ctx", 12288),
+        "think":       settings.get("think"),            # None / True / False
+        "provider":    settings.get("provider", "ollama"),
+    }
+    blob = _json.dumps(cfg, sort_keys=True)
+    return hashlib.sha256(blob.encode()).hexdigest()[:12]
 
 ANALYSIS_REPLY_TOKENS = 5000
 
@@ -48,9 +71,11 @@ def llm_status():
         usable = [m["name"] for m in status["models"] if m.get("usable")]
         resolved = _resolved_ollama(settings, usable)
         gap_model = llm.route_model(resolved, "gap")
+        fix_model = llm.route_model(resolved, "fix")
         coding_model = llm.route_model(resolved, "coding")
     else:
         gap_model = llm.route_model(settings, "gap")
+        fix_model = llm.route_model(settings, "fix")
         coding_model = llm.route_model(settings, "coding")
         resolved = settings
     return {**status, "settings": resolved, "sandbox": sandbox.available(), "running": busy(),
@@ -59,6 +84,7 @@ def llm_status():
             "rate_limits": llm.RATE_LIMITS,
             "model_profiles": llm.MODEL_PROFILE,
             "gap_model": gap_model,
+            "fix_model": fix_model,
             "coding_model": coding_model}
 
 
@@ -90,10 +116,11 @@ def live_settings():
     if not status["connected"]:
         raise JobError(status["error"])
     gap_model = llm.route_model(settings, "gap")
+    fix_model = llm.route_model(settings, "fix")
     coding_model = llm.route_model(settings, "coding")
     if not gap_model:
         raise JobError("No models available. Enable at least one model in Settings.")
-    return {**settings, "gap_model": gap_model, "coding_model": coding_model, "thinking_models": []}
+    return {**settings, "gap_model": gap_model, "fix_model": fix_model, "coding_model": coding_model, "thinking_models": []}
 
 
 def _settings_for(settings, kind, model):
@@ -104,10 +131,10 @@ def _settings_for(settings, kind, model):
     return {**settings, "think": True, "num_predict": max(settings["num_predict"], ANALYSIS_REPLY_TOKENS)}
 
 
-def start(service, kind, source_run_id=None):
+def start(service, kind, source_run_id=None, task=None, finding_ids=None, fix_instructions=None):
     if store.get_settings()["mode"] == "simulated":
         return start_simulated(service, kind, source_run_id)
-    return start_real(service, kind, source_run_id)
+    return start_real(service, kind, source_run_id, task=task, finding_ids=finding_ids, fix_instructions=fix_instructions)
 
 
 def start_simulated(service, kind, source_run_id):
@@ -127,7 +154,7 @@ def start_simulated(service, kind, source_run_id):
         return run_id
 
 
-def start_real(service, kind, source_run_id):
+def start_real(service, kind, source_run_id, task=None, finding_ids=None, fix_instructions=None):
     global _thread
     with _lock:
         if busy():
@@ -135,27 +162,38 @@ def start_real(service, kind, source_run_id):
         settings = live_settings()
         if kind == "coding" and not sandbox.available():
             raise JobError("The sandbox is unavailable, so model-written code cannot run.")
-        if kind == "coding" and not store.coding_task(service["id"]):
+        if kind == "coding" and not task and not store.coding_task(service["id"]):
             raise JobError("This service has no coding task.")
         if kind == "gap" and not service["checks"]:
             raise JobError("Run the readiness checks first.")
         if kind == "fix":
             open_findings = [f for f in store.list_findings(service_id=service["id"])
-                             if f.get("source") == "agent" and f.get("status") not in ("verified",)]
+                             if f.get("status") not in ("verified",)]
+            if finding_ids is not None:
+                open_findings = [f for f in open_findings if f["id"] in finding_ids]
             if not open_findings:
-                raise JobError("No open agent findings to fix. Run a gap analysis first.")
+                raise JobError("No open findings to fix. Approve at least one finding first.")
         source = store.get_agent_run(source_run_id) if source_run_id else None
         if kind == "diagnose" and (source is None or source["kind"] != "coding" or source["service_id"] != service["id"]):
             raise JobError("Choose a coding run to diagnose.")
-        model = settings["coding_model"] if kind == "coding" else settings["gap_model"]
+        if kind == "coding":
+            model = settings["coding_model"]
+        elif kind == "fix":
+            model = settings.get("fix_model") or settings["gap_model"]
+        else:
+            model = settings["gap_model"]
         settings = _settings_for(settings, kind, model)
-        run_id = store.create_agent_run(service["id"], kind, TITLES[kind](service), model, source_run_id)
-        _thread = threading.Thread(target=_run, args=(service, kind, run_id, settings, source, RUNNERS), daemon=True)
+        title = TITLES[kind](service)
+        if kind == "coding" and task:
+            title = f"Coding: {task.get('id', '')} {task.get('title', '')}".strip()
+        run_id = store.create_agent_run(service["id"], kind, title, model, source_run_id)
+        _thread = threading.Thread(target=_run, args=(service, kind, run_id, settings, source, RUNNERS),
+                                   kwargs={"task": task, "finding_ids": finding_ids, "fix_instructions": fix_instructions}, daemon=True)
         _thread.start()
         return run_id
 
 
-def _run(service, kind, run_id, settings, source, runners):
+def _run(service, kind, run_id, settings, source, runners, task=None, finding_ids=None, fix_instructions=None):
     trace = []
     totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
     tracer = langsmith_tracer.Tracer(
@@ -169,9 +207,14 @@ def _run(service, kind, run_id, settings, source, runners):
         store.save_trace(run_id, trace)
         tracer.step(entry)
 
-    prompt_hash = PROMPT_HASHES.get(kind, "unknown")
+    cfg_hash = config_hash(kind, settings)
     try:
-        status, result = runners[kind](service, run_id, settings, source, record, totals)
+        runner_kwargs = {"task": task} if kind == "coding" and task else {}
+        if kind == "fix" and finding_ids is not None:
+            runner_kwargs["finding_ids"] = finding_ids
+        if kind == "fix" and fix_instructions:
+            runner_kwargs["fix_instructions"] = fix_instructions
+        status, result = runners[kind](service, run_id, settings, source, record, totals, **runner_kwargs)
         model = (store.get_agent_run(run_id) or {}).get("model") or ""
         cost = llm.simulated_cost(model, totals["prompt_tokens"], totals["completion_tokens"])
         trace_url = tracer.finish(status, {**totals, "model": model})
@@ -180,7 +223,7 @@ def _run(service, kind, run_id, settings, source, runners):
                                completion_tokens=totals["completion_tokens"],
                                cost_usd=cost,
                                trace_url=trace_url,
-                               system_prompt_hash=prompt_hash)
+                               system_prompt_hash=cfg_hash)
         try:
             if kind == "gap" and totals.get("citation_attempts") is not None:
                 store.save_hallucination_stats(run_id,
@@ -195,20 +238,20 @@ def _run(service, kind, run_id, settings, source, runners):
                     tracer.log_eval(er.precision, er.recall, er.f1,
                                     len(er.found), len(er.hallucinated), len(er.missed), len(er.ground_truth))
             if model:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass  # registry/eval scoring is best-effort; never crash a run
     except (ollama.OllamaError, llm.LLMError, sandbox.SandboxError, OSError) as error:
         err_str = str(error)
         tracer.finish("error", totals, error=err_str)
-        store.finish_agent_run(run_id, "error", error=err_str, system_prompt_hash=prompt_hash)
+        store.finish_agent_run(run_id, "error", error=err_str, system_prompt_hash=cfg_hash)
         try:
             model = (store.get_agent_run(run_id) or {}).get("model") or ""
             is_infra_error = any(s in err_str.lower() for s in
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass
     except Exception as error:  # A crashed run must never be left looking like it is still running.
@@ -222,7 +265,7 @@ def _run(service, kind, run_id, settings, source, runners):
                                  ("rate limit", "429", "timed out", "read operation timed out",
                                   "daily request limit", "credits exhausted"))
             if model and not is_infra_error:
-                store.upsert_model_registry(model, kind, prompt_hash)
+                store.upsert_model_registry(model, kind, cfg_hash)
         except Exception:
             pass
 
@@ -292,21 +335,50 @@ def jira_create_script_stories(service: dict, new_finding_ids: list) -> None:
 
 
 def run_gap(service, run_id, settings, _source, record, totals=None):
-    # Index the repo for RAG + KG before the agent starts reading files.
-    rag.index_service(service["id"], service["path"])
-    kg.index_service(service["id"], service["path"])
     failed = "\n".join(f"- {c['title']}" for c in service["checks"] if not c["passed"]) or "None."
-    open_rows, listing = _existing(service)
-    prompt = (f"Service: {service['name']}, owned by {service['team']}.\n"
-              f"Script checks that already failed, which you must not repeat:\n{failed}\n"
-              f"Existing findings:\n{listing}\n"
-              "Look for documentation or an API contract that exists but is wrong, misleading or contradicts the code. "
-              "Compare README.md and any API contract with the source files.")
-    report = agents.gap_analysis(settings, service["path"], prompt, {f["id"] for f in open_rows}, record,
-                                  totals=totals, service_id=service["id"])
-    if report is None:
-        return "failed", {"outcomes": [], "note": "The agent stopped without submitting a valid report."}
-    outcomes = [store.record_agent_finding(service, p.model_dump(), run_id) for p in report.findings]
+    model = settings.get("gap_model") or llm.route_model(settings, "gap")
+
+    raw_findings, graph_totals = gap_graph.run(
+        service_name=service["name"],
+        service_team=service["team"],
+        service_path=service["path"],
+        settings=settings,
+        model=model,
+        failed_scripts=failed,
+        record=record,
+    )
+
+    if totals is not None:
+        totals["prompt_tokens"] = totals.get("prompt_tokens", 0) + graph_totals.get("prompt_tokens", 0)
+        totals["completion_tokens"] = totals.get("completion_tokens", 0) + graph_totals.get("completion_tokens", 0)
+
+    # Convert raw dicts to the shape store.record_agent_finding expects
+    _CHECK_DIMENSION = {
+        "catalog_quality": "discovery", "codeowners_quality": "discovery",
+        "readme_quality": "code_understanding", "architecture_quality": "code_understanding",
+        "agent_guide_quality": "code_understanding", "api_spec_quality": "api_context",
+        "api_examples_quality": "api_context", "dependency_manifest_quality": "build_environment",
+        "setup_completeness": "build_environment", "env_vars_completeness": "build_environment",
+        "test_coverage": "testing", "test_command_accuracy": "testing",
+        "logging_quality": "debugging", "runbook_quality": "debugging",
+        "ci_quality": "delivery", "definition_of_done_quality": "delivery",
+        "issue_template_quality": "task_context", "api_drift": "api_context",
+        "downstream_dependencies": "code_understanding", "observability": "debugging",
+        "subtle_secrets": "security",
+    }
+    outcomes = []
+    for f in raw_findings:
+        finding_payload = {
+            "check_id": f["check_id"],
+            "title": f["title"],
+            "dimension": _CHECK_DIMENSION.get(f["check_id"], "code_understanding"),
+            "severity": f.get("severity", "medium"),
+            "certainty": "likely",
+            "explanation": f.get("detail", ""),
+            "recommendation": f.get("recommendation", ""),
+            "evidence": [{"file": "gap_graph", "quote": f.get("detail", "")[:200]}],
+        }
+        outcomes.append(store.record_agent_finding(service, finding_payload, run_id))
 
     # Create Jira Epic + one Story per new finding
     new_findings = [o for o in outcomes if o.get("action") == "created"]
@@ -347,7 +419,7 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
         # Mark QA underway before we examine the finding
         _jira_transition_safe(jira_key, "QA in Progress", "AgentReady recheck started.")
         cited = [e for e in finding["evidence"] if e.get("kind") == "citation"]
-        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"""')) for e in cited)
+        unchanged = cited and all(workspace.quote_in_file(e["ref"], e["detail"].strip('"“”')) for e in cited)
         if unchanged:
             store.resolve_agent_finding(finding["id"], False, "The cited text has not changed.")
             _jira_transition_safe(jira_key, "In Progress", "AgentReady recheck: cited text still present — gap not yet fixed.")
@@ -366,8 +438,8 @@ def run_recheck(service, _run_id, settings, _source, record, totals=None):
     return "completed", {"outcomes": outcomes}
 
 
-def run_coding(service, _run_id, settings, _source, record, totals=None):
-    task = store.coding_task(service["id"])
+def run_coding(service, _run_id, settings, _source, record, totals=None, task=None):
+    task = task or store.coding_task(service["id"])
     acceptance = Path(store.SAMPLES) / "coding_tasks" / service["id"] / "acceptance"
     verdict = agents.coding_task(settings, service["path"], task, acceptance, record, totals=totals)
     status = "passed" if verdict["passed"] else "failed"
@@ -436,21 +508,89 @@ def run_diagnose(service, run_id, settings, source, record, totals=None):
     return "completed", {"route": "agent", "outcomes": outcomes}
 
 
-def run_fix(service, run_id, settings, source, record, totals=None):
+def _raise_pr(service, finding, result) -> str | None:
+    """Commit fixed files and open a GitHub PR. Returns the PR URL or None on failure."""
+    repo = Path(service["path"]).resolve()
+    fixed = result.get("fixed_files") or []
+    if not fixed:
+        return None
+    try:
+        branch = f"agentready/fix-{finding['id']}-{finding.get('check_id', 'finding')}"
+        subprocess.run(["git", "-C", str(repo), "checkout", "-B", branch], check=True, capture_output=True)
+        for f in fixed:
+            subprocess.run(["git", "-C", str(repo), "add", f], check=True, capture_output=True)
+        msg = f"fix: {finding.get('title', 'gap finding')} [AgentReady]\n\n{result.get('summary', '')[:500]}"
+        subprocess.run(["git", "-C", str(repo), "commit", "-m", msg], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "push", "-u", "origin", branch], check=True, capture_output=True)
+        pr = subprocess.run(
+            ["gh", "pr", "create", "--title", f"fix: {finding.get('title', 'gap finding')}",
+             "--body", f"Automated fix by AgentReady fix agent.\n\n{result.get('summary', '')}\n\nJira: {finding.get('jira_key', '')}",
+             "--head", branch, "--base", "main"],
+            cwd=str(repo), capture_output=True, text=True, check=True,
+        )
+        return pr.stdout.strip()
+    except Exception as e:
+        return None
+
+
+def run_fix(service, run_id, settings, source, record, totals=None, finding_ids=None, fix_instructions=None):
     """Run the fix agent against open findings. Transitions Jira stories through the fix lifecycle."""
     findings = store.list_findings(service_id=service["id"])
-    open_findings = [f for f in findings if f["status"] not in ("verified",) and f.get("source") == "agent"]
+    # Deduplicate: keep only the latest finding per check_id (highest id = most recent run)
+    seen: dict = {}
+    for f in sorted(findings, key=lambda x: x["id"]):
+        seen[f["check_id"]] = f
+    open_findings = [f for f in seen.values()
+                     if f["status"] not in ("verified", "needs_decision", "cant_fix", "wont_fix")]
+    if finding_ids is not None:
+        open_findings = [f for f in open_findings if f["id"] in finding_ids]
     if not open_findings:
-        return "completed", {"note": "No open agent findings to fix.", "outcomes": []}
+        return "completed", {"note": "No open findings to fix.", "outcomes": []}
     model = settings.get("gap_model", settings.get("coding_model", ""))
     outcomes = []
-    for finding in open_findings[:3]:  # cap at 3 findings per run
+    for finding in open_findings:
         jira_key = finding.get("jira_key")
         # Transition to In Progress — fix agent is picking this up
         _jira_transition_safe(jira_key, "In Progress", "Fix agent is working on this.")
-        result = fix_agent.run(service, finding, settings, model, record, totals=totals)
+        try:
+            human_instr = (fix_instructions or {}).get(finding["id"])
+            result = fix_agent.run(service, finding, settings, model, record, totals=totals,
+                                   human_decision=finding.get("decision_choice") or None,
+                                   human_instruction=human_instr)
+        except Exception as e:
+            record({"step": 0, "tool": None, "note": f"Fix agent crashed on finding '{finding['title']}': {e}"})
+            outcomes.append({"finding_id": finding["id"], "finding_title": finding["title"],
+                             "jira_key": jira_key, "error": str(e)})
+            continue
         if result:
-            # Post diff as comment and move to In Review
+            # Agent flagged this as something only a human can do (keys, external setup, infra)
+            if result["confidence"] == "low" and result.get("cant_fix"):
+                store.flag_cant_fix(finding["id"], result["summary"])
+                record({"step": 0, "tool": "flag_cant_fix", "note": f"Cannot fix — human action required: {finding['title']}"})
+                _jira_transition_safe(jira_key, "In Progress", f"Fix agent cannot resolve this — human action required:\n\n{result['summary']}")
+                outcomes.append({
+                    "finding_id": finding["id"],
+                    "finding_title": finding["title"],
+                    "jira_key": jira_key,
+                    "cant_fix": True,
+                    "instructions": result["summary"],
+                })
+                continue
+            # Low confidence = agent needs a human to pick a direction before it can proceed
+            if result["confidence"] == "low":
+                store.flag_needs_decision(finding["id"], result["summary"])
+                record({"step": 0, "tool": "flag_decision", "note": f"Flagged for human decision: {finding['title']}"})
+                _jira_transition_safe(jira_key, "In Progress", f"Fix agent needs human input:\n\n{result['summary']}")
+                outcomes.append({
+                    "finding_id": finding["id"],
+                    "finding_title": finding["title"],
+                    "jira_key": jira_key,
+                    "needs_decision": True,
+                    "suggestion": result["summary"],
+                })
+                continue
+            # Commit changes and raise a PR
+            pr_url = _raise_pr(service, finding, result)
             diff_text = "\n\n".join(
                 f"File: {d['file']}\n{d['diff'][:800]}" for d in result.get("diffs", [])
             ) or "No diff available."
@@ -458,9 +598,10 @@ def run_fix(service, run_id, settings, source, record, totals=None):
                 f"Fix agent applied changes (confidence: {result['confidence']}).\n\n"
                 f"{result['summary']}\n\n"
                 f"Diff:\n{diff_text}\n\n"
-                f"Awaiting recheck to confirm gap is closed."
+                + (f"Pull request: {pr_url}\n\n" if pr_url else "")
+                + "Awaiting recheck to confirm gap is closed."
             )
-            _jira_transition_safe(jira_key, "Dev Complete", comment)
+            _jira_transition_safe(jira_key, "Ready for QA", comment)
             outcomes.append({
                 "finding_id": finding["id"],
                 "finding_title": finding["title"],
@@ -469,6 +610,7 @@ def run_fix(service, run_id, settings, source, record, totals=None):
                 "summary": result["summary"],
                 "confidence": result["confidence"],
                 "diffs": result["diffs"],
+                "pr_url": pr_url,
             })
         else:
             _jira_transition_safe(jira_key, "In Progress", "Fix agent could not produce a result — needs manual fix.")
@@ -488,4 +630,88 @@ TITLES = {
     "coding": lambda s: store.coding_task(s["id"])["title"] if store.coding_task(s["id"]) else "Coding task",
     "diagnose": lambda s: f"Diagnose a coding failure on {s['name']}",
     "fix": lambda s: f"Fix agent run on {s['name']}",
+    "pipeline": lambda s: f"Full pipeline on {s['name']}",
 }
+
+
+def start_pipeline(service):
+    """Start the full assess → gap → fix pipeline in the background.
+
+    Returns the gap run_id. The pipeline runs until all findings are fixed,
+    or it pauses when any finding is flagged needs_decision or cant_fix
+    (human input required).
+    """
+    global _thread
+    with _lock:
+        if busy():
+            raise JobError("An agent is already running.")
+        settings = live_settings()
+        run_id = store.create_agent_run(service["id"], "gap", TITLES["gap"](service),
+                                        settings["gap_model"])
+        _thread = threading.Thread(
+            target=_run_pipeline,
+            args=(service, run_id, settings),
+            daemon=True,
+        )
+        _thread.start()
+        return run_id
+
+
+def _run_pipeline(service, gap_run_id, settings):
+    """Background: script assess → gap → fix (up to 3 rounds), pausing for human input."""
+    # 1. Script assessment (synchronous, fast)
+    store.assess(service["id"], "pipeline")
+
+    # 2. Gap agent — reuses the already-created run_id
+    trace = []
+    totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
+
+    def record(entry):
+        trace.append(entry)
+        store.save_trace(gap_run_id, trace)
+
+    cfg_hash = config_hash("gap", settings)
+    try:
+        status, result = run_gap(service, gap_run_id, settings, None, record, totals)
+        store.finish_agent_run(gap_run_id, status, result,
+                               prompt_tokens=totals["prompt_tokens"],
+                               completion_tokens=totals["completion_tokens"],
+                               system_prompt_hash=cfg_hash)
+    except Exception as e:
+        store.finish_agent_run(gap_run_id, "error", error=str(e), system_prompt_hash=cfg_hash)
+        return
+
+    # 3. Fix rounds — keep fixing until nothing left or human input needed
+    MAX_ROUNDS = 3
+    for round_num in range(1, MAX_ROUNDS + 1):
+        open_findings = [f for f in store.list_findings(service_id=service["id"])
+                         if f["status"] not in ("verified", "needs_decision", "cant_fix", "wont_fix")]
+        if not open_findings:
+            break
+
+        fix_model = settings.get("fix_model") or settings["gap_model"]
+        fix_settings = _settings_for(settings, "fix", fix_model)
+        fix_run_id = store.create_agent_run(service["id"], "fix", TITLES["fix"](service), fix_model)
+        fix_trace: list = []
+        fix_totals: dict = {"prompt_tokens": 0, "completion_tokens": 0}
+
+        def fix_record(entry, _fix_trace=fix_trace, _fix_run_id=fix_run_id):
+            _fix_trace.append(entry)
+            store.save_trace(_fix_run_id, _fix_trace)
+
+        fix_cfg_hash = config_hash("fix", fix_settings)
+        try:
+            fix_status, fix_result = run_fix(service, fix_run_id, fix_settings, None, fix_record, fix_totals)
+            store.finish_agent_run(fix_run_id, fix_status, fix_result,
+                                   prompt_tokens=fix_totals["prompt_tokens"],
+                                   completion_tokens=fix_totals["completion_tokens"],
+                                   system_prompt_hash=fix_cfg_hash)
+        except Exception as e:
+            store.finish_agent_run(fix_run_id, "error", error=str(e), system_prompt_hash=fix_cfg_hash)
+            break
+
+        # Pause if any findings now need human input — let the human act then reassess
+        pending = [f for f in store.list_findings(service_id=service["id"])
+                   if f["status"] in ("needs_decision", "cant_fix")]
+        if pending:
+            break

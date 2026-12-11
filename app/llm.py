@@ -49,6 +49,32 @@ RATE_LIMITS: dict[str, int] = {
 _rate_lock = threading.Lock()
 _request_times: dict[str, deque] = {}
 
+# Daily quota exhaustion tracking — reset at midnight UTC.
+# When a provider returns a daily-limit 429, it is added here and excluded
+# from routing until the next UTC day.
+_daily_exhausted: set[str] = set()
+_exhausted_day: int = -1  # UTC day number when _daily_exhausted was last reset
+
+
+def _daily_exhausted_reset():
+    """Reset the exhausted set at the start of a new UTC day."""
+    global _exhausted_day
+    today = time.gmtime().tm_yday
+    if today != _exhausted_day:
+        _daily_exhausted.clear()
+        _exhausted_day = today
+
+
+def mark_daily_exhausted(provider: str):
+    """Mark a provider as having hit its daily quota."""
+    _daily_exhausted_reset()
+    _daily_exhausted.add(provider)
+
+
+def is_daily_exhausted(provider: str) -> bool:
+    _daily_exhausted_reset()
+    return provider in _daily_exhausted
+
 
 def _rate_limit(provider: str) -> None:
     limit = RATE_LIMITS.get(provider)
@@ -142,7 +168,7 @@ def route_model(settings: dict, task: str) -> str:
                 except ImportError:
                     continue
             has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
-            if has_key:
+            if has_key and not is_daily_exhausted(pname):
                 pool.extend(m["name"] for m in pinfo["models"] if m.get("usable", True))
     if not pool:
         provider = settings.get("provider", "ollama")
@@ -165,10 +191,22 @@ def route_model(settings: dict, task: str) -> str:
         pass  # registry unavailable — fall back to greedy below
 
     if registry or any(True for m in pool if m in registry):
-        # Thompson Sampling: draw one sample per model, pick highest.
-        # Uses avg_f1 as the continuous quality signal when available;
-        # falls back to binary success/failure when no eval scores exist.
-        def _thompson_sample(model: str) -> float:
+        # Multi-objective Thompson Sampling:
+        #   score = quality_sample * cost_factor^COST_W * speed_factor^LATENCY_W
+        #
+        # quality_sample — Beta(successes+1, failures+1) draw; unseen models start
+        #   at Beta(1,1) so they get explored early and compete on evidence once seen.
+        # cost_factor    — min_cost_in_pool / model_cost; cheapest model gets 1.0.
+        #   Source: registry avg_cost_usd (measured), MODEL_PRICE proxy otherwise.
+        # speed_factor   — min_duration_in_pool / model_duration; fastest gets 1.0.
+        #   Source: registry avg_duration_s (measured), MODEL_PROFILE speed otherwise.
+        # Exponents keep quality dominant while still routing away from models that
+        # are consistently slow or expensive once their track record is established.
+        COST_W    = 0.30
+        LATENCY_W = 0.20
+        _PROXY_TOKENS = (1500, 500)  # (input, output) token proxy for cost fallback
+
+        def _quality_sample(model: str) -> float:
             row = registry.get(model)
             if row:
                 run_count = row["run_count"] or 0
@@ -186,7 +224,35 @@ def route_model(settings: dict, task: str) -> str:
             beta  = effective_failures  + 1
             return random.betavariate(alpha, beta)
 
-        return max(pool, key=_thompson_sample)
+        def _cost_estimate(model: str) -> float:
+            row = registry.get(model)
+            if row and row.get("avg_cost_usd") is not None:
+                return max(row["avg_cost_usd"], 1e-9)
+            prices = MODEL_PRICE.get(model, {"input": 0.50, "output": 1.50})
+            inp, out = _PROXY_TOKENS
+            return max((inp * prices["input"] + out * prices["output"]) / 1_000_000, 1e-9)
+
+        def _throughput_estimate(model: str) -> float:
+            # Tokens/second: separates model hardware speed from output verbosity.
+            # Measured avg_throughput_tps preferred; fall back to MODEL_PROFILE speed
+            # (speed=3→~75 t/s proxy, speed=2→~50, speed=1→~25) for unseen models.
+            row = registry.get(model)
+            if row and row.get("avg_throughput_tps") is not None:
+                return max(row["avg_throughput_tps"], 0.1)
+            speed = MODEL_PROFILE.get(model, {}).get("speed", 2)
+            return speed * 25.0  # rough proxy: 25 t/s per speed point
+
+        cost_estimates = {m: _cost_estimate(m)       for m in pool}
+        tps_estimates  = {m: _throughput_estimate(m) for m in pool}
+        min_cost   = min(cost_estimates.values())
+        max_tps    = max(tps_estimates.values())  # higher t/s is better → normalize to best
+
+        def _routing_score(model: str) -> float:
+            cost_factor  = (min_cost              / cost_estimates[model]) ** COST_W
+            speed_factor = (tps_estimates[model]  / max_tps)              ** LATENCY_W
+            return _quality_sample(model) * cost_factor * speed_factor
+
+        return max(pool, key=_routing_score)
 
     # Fallback: static greedy (no registry data yet — first ever run)
     dim = "reasoning" if task == "gap" else "coding"
@@ -246,6 +312,32 @@ def _provider_for_model(model: str) -> str:
         if any(m["name"] == model for m in pinfo["models"]):
             return pname
     return ""
+
+
+def _daily_fallback(exhausted_provider: str, settings: dict, messages: list,
+                    tools: list, schema) -> dict | None:
+    """Try the same call on a different provider when daily limit is hit.
+
+    Picks the best available model from any non-exhausted provider that has
+    an API key configured and returns its response, or None if no fallback exists.
+    """
+    for pname, pinfo in PROVIDERS.items():
+        if pname in ("ollama", "bedrock", exhausted_provider):
+            continue
+        if is_daily_exhausted(pname):
+            continue
+        has_key = bool(_keychain_api_key(pname)) if pinfo["needs_key"] else True
+        if not has_key:
+            continue
+        candidates = [m["name"] for m in pinfo["models"] if m.get("usable", True)]
+        if not candidates:
+            continue
+        fallback_model = candidates[0]
+        try:
+            return _openai_chat(settings, fallback_model, messages, tools, schema, provider=pname)
+        except LLMError:
+            mark_daily_exhausted(pname)
+    return None
 
 
 def chat(settings: dict, model: str, messages: list, tools: list, schema=None) -> dict:
@@ -517,11 +609,20 @@ def _openai_chat(settings: dict, model: str, messages: list, tools: list, schema
                 time.sleep(62)
                 continue
             if e.code == 402 and provider == "nvidia":
+                mark_daily_exhausted("nvidia")
+                fallback = _daily_fallback(provider, settings, messages, tools, schema)
+                if fallback is not None:
+                    return fallback
                 raise LLMError(
                     "NVIDIA free credits exhausted. Add a payment method at build.nvidia.com "
                     "to continue, or switch to Groq or Bedrock in Settings."
                 ) from e
             if e.code == 429 and provider == "groq" and "day" in detail.lower() and not is_itpm:
+                mark_daily_exhausted("groq")
+                # Try falling back to another provider before giving up
+                fallback = _daily_fallback(provider, settings, messages, tools, schema)
+                if fallback is not None:
+                    return fallback
                 raise LLMError(
                     "Groq daily request limit reached. Free tier resets at midnight UTC. "
                     "Upgrade at console.groq.com or switch provider in Settings."

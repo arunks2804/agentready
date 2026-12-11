@@ -93,16 +93,50 @@ function jiraStatusColor(status) {
   return "var(--ink-3)";
 }
 
-function findingCard(f, fixes = []) {
+function findingCard(f, fixes = [], approvedIds = null, manualIds = null) {
   const fix = fixes.find((x) => !x.applied && (x.check_id === f.check_id || f.evidence.some((e) => x.cites.includes(e.ref))));
+  const isAgent = f.source !== "script";
+  const approved = approvedIds?.has(f.id);
+  const manual   = manualIds?.has(f.id);
+
+  // Fix plan box — editable, pre-filled with agent's recommendation
+  const currentInstr = _fixInstructions.has(f.id) ? _fixInstructions.get(f.id) : f.recommendation;
+  const isEdited = _fixInstructions.has(f.id) && _fixInstructions.get(f.id) !== f.recommendation;
+  const fixPlan = isAgent && f.recommendation && f.status !== "verified"
+    ? `<div style="margin-top:10px;border-left:3px solid var(--accent);border-radius:4px;overflow:hidden">
+        <div style="padding:8px 12px;background:var(--surface-2,#f4f4f6);display:flex;justify-content:space-between;align-items:center">
+          <span style="font-size:0.82em;font-weight:600;color:var(--accent)">Proposed fix${isEdited ? " (edited)" : ""}</span>
+          <button class="fix-edit-btn" data-finding-id="${f.id}" style="font-size:11px;padding:2px 8px;min-height:0;background:transparent;border:1px solid var(--accent);color:var(--accent);border-radius:4px;cursor:pointer">${isEdited ? "Reset" : "Edit"}</button>
+        </div>
+        <textarea class="fix-instr-textarea" data-finding-id="${f.id}"
+          style="width:100%;box-sizing:border-box;padding:10px 12px;background:var(--sunken);border:none;border-top:1px solid var(--line);font-size:0.88em;line-height:1.5;resize:vertical;min-height:60px;font-family:inherit;color:var(--ink);outline:none"
+          rows="3">${esc(currentInstr)}</textarea>
+       </div>`
+    : "";
+
+  // Decision buttons
+  let decisionRow = "";
+  if (isAgent && f.status !== "verified" && f.status !== "awaiting_verification") {
+    const agentBtn = `<button class="ghost fix-decision-btn" data-finding-id="${f.id}" data-choice="agent"
+        style="font-size:12px;padding:5px 14px;min-height:0;${approved ? "background:var(--accent);color:#fff;border-color:var(--accent)" : ""}"
+      >${approved ? "✓ Agent fixes it" : "Agent fixes it"}</button>`;
+    const manualBtn = `<button class="ghost fix-decision-btn" data-finding-id="${f.id}" data-choice="manual"
+        style="font-size:12px;padding:5px 14px;min-height:0;${manual ? "background:#6b7280;color:#fff;border-color:#6b7280" : ""}"
+      >${manual ? "✓ I'll fix manually" : "I'll fix manually"}</button>`;
+    decisionRow = `<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="font-size:12px;font-weight:600;margin-right:4px">Your decision:</span>
+      ${agentBtn}${manualBtn}
+      ${!approved && !manual ? `<span class="muted" style="font-size:12px">↑ Choose how to resolve this gap</span>` : ""}
+    </div>`;
+  }
+
   const actions = f.status === "verified" ? "" : `<div class="actions">
     ${f.status === "awaiting_verification"
-      ? `<span class="muted">Fix submitted. Only a reassessment can close this.</span>`
+      ? `<span class="muted">Fix submitted — reassess to verify it's resolved.</span>`
       : fix ? `<button class="ghost" data-fix="${esc(fix.id)}">Simulate team fix</button>` : ""}
   </div>`;
   const jiraPill = f.jira_key ? `<button class="jira-pill" data-jira-key="${esc(f.jira_key)}" title="Open Jira ticket ${esc(f.jira_key)}">
       <span class="jira-logo">J</span>${esc(f.jira_key)}<span class="jira-badge" id="jira-badge-${esc(f.jira_key)}">…</span></button>` : "";
-  const isAgent = f.source !== "script";
   const sourceChip = isAgent
     ? `<span class="chip" style="background:var(--accent);color:#fff;font-size:11px" title="Found by the Gap Analysis Agent">Agent</span>`
     : `<span class="chip" style="background:var(--ink-3);color:#fff;font-size:11px" title="Found by a static script check">Script</span>`;
@@ -113,8 +147,11 @@ function findingCard(f, fixes = []) {
     <div class="muted">${ownerNote}</div>
     ${f.explanation ? `<p style="margin-top:6px">${esc(f.explanation)}</p>` : ""}
     ${evidenceList(f.evidence)}
-    <p style="margin-top:6px"><strong>Recommended:</strong> ${esc(f.recommendation)}</p>
-    ${f.closure ? `<p class="muted" style="margin-top:2px"><strong>Closes when:</strong> ${esc(f.closure)}</p>` : ""}${actions}</article>`;
+    ${!isAgent ? `<p style="margin-top:6px"><strong>Recommended:</strong> ${esc(f.recommendation)}</p>` : ""}
+    ${fixPlan}
+    ${f.closure ? `<p class="muted" style="margin-top:2px"><strong>Closes when:</strong> ${esc(f.closure)}</p>` : ""}
+    ${decisionRow}
+    ${actions}</article>`;
 }
 
 function runningBanner(run) {
@@ -152,9 +189,15 @@ function watch(run, refresh) {
 
 const latestRun = (s, ...kinds) => s.agent_runs.find((r) => kinds.includes(r.kind));
 
-async function startAgent(kind, sourceRunId) {
+async function startAgent(kind, sourceRunId, task, findingIds, fixInstructions) {
   await api(`/services/${encodeURIComponent(current)}/agent-runs`, {
-    method: "POST", body: JSON.stringify({ kind, source_run_id: sourceRunId ?? null }),
+    method: "POST", body: JSON.stringify({
+      kind,
+      source_run_id: sourceRunId ?? null,
+      task: task ?? null,
+      finding_ids: findingIds ?? null,
+      fix_instructions: fixInstructions ?? null,
+    }),
   });
 }
 
@@ -235,20 +278,32 @@ async function renderReadiness() {
   const groups = dimensions.map((d) => ({ ...d, rows: s.checks.filter((c) => c.dimension === d.key) }));
   const scorePct = s.checks_total ? Math.round(100 * s.checks_passed / s.checks_total) : 0;
   const scoreBadgeColor = !assessed ? "" : scorePct >= 80 ? "var(--good)" : scorePct >= 50 ? "var(--warning)" : "var(--critical)";
+  const agentOpen = open.filter((f) => f.source !== "script").length;
+  // Script findings that are now verified = checks that were once failing, fixed by agent
+  const agentFixed = s.findings.filter((f) => f.source === "script" && f.status === "verified").length;
+  const originalPassing = s.checks_passed - agentFixed; // what the score was before agent fixed them
+
+  const scriptPart = agentFixed > 0
+    ? `${originalPassing}/${s.checks_total} → ${s.checks_passed}/${s.checks_total} after agent fixed ${agentFixed}`
+    : `${s.checks_passed}/${s.checks_total} script checks pass`;
+  const agentPart = agentOpen > 0
+    ? `<strong style="color:var(--warning,#d97706)">${agentOpen} semantic gap${agentOpen !== 1 ? "s" : ""} need your review</strong>`
+    : `<span style="color:var(--good,#16a34a)">no open agent findings</span>`;
+
   const scoreBadge = assessed
     ? `<span style="display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:14px;font-weight:600;color:${scoreBadgeColor}">
-        <i class="dot" style="background:${scoreBadgeColor}"></i>${s.checks_passed}/${s.checks_total} checks passing · ${open.length} open finding${open.length !== 1 ? "s" : ""}</span>`
+        <i class="dot" style="background:${scoreBadgeColor}"></i>${scriptPart} · ${agentPart}</span>`
     : "";
   view.innerHTML = `
     <div class="page-head"><div><div class="eyebrow">Service readiness</div><h1>${esc(s.name)}</h1>
       ${scoreBadge}
       <p class="sub" style="margin-top:4px">Is this service ready for AI coding agents before stories are assigned to them?</p></div>
       <div class="page-actions">
-        ${assessed ? `<button class="ghost" id="reassess" ${active ? "disabled" : ""}>Reassess</button>
+        ${assessed ? `<button class="ghost" id="reassess" ${active ? "disabled" : ""}>Scan & Fix</button>
           ${!active && !s.agent_runs.some((r) => r.kind === "gap" && r.status === "completed") ? `<button class="ghost" id="run-gap" ${active ? "disabled" : ""}>Run Gap Agent</button>` : ""}
-          <a href="#/findings"><button class="ghost" tabindex="-1">Review Findings</button></a>
+          <a href="#/findings"><button class="ghost" tabindex="-1">Review Findings${open.length > 0 ? ` (${open.length} open)` : ""}</button></a>
           <a href="#/coding"><button tabindex="-1">Validate with Coding Agent</button></a>`
-        : `<button id="assess" ${active ? "disabled" : ""}>Assess Readiness</button>`}
+        : `<button id="assess" ${active ? "disabled" : ""}>Scan & Fix</button>`}
       </div></div>
     <div class="error" id="action-error" role="alert"></div>
     <section class="card" style="margin-bottom:16px"><dl class="facts">
@@ -290,10 +345,15 @@ async function renderReadiness() {
       <p class="muted">Assess Readiness runs the script checks, then the Gap Analysis Agent reviews what scripts cannot judge. Every issue appears at once.</p></section>`}`;
   const assess = async () => {
     try {
-      await api(`/services/${encodeURIComponent(current)}/assess`, { method: "POST" });
-      if (!assessed && s.kind === "sample" && s.coding_task) await startAgent("gap");
-      else if (assessed && s.findings.some((f) => f.source !== "script" && f.status !== "verified")) await startAgent("recheck");
-    } catch (error) { showError(error); }
+      await api(`/services/${encodeURIComponent(current)}/pipeline`, { method: "POST" });
+    } catch (error) {
+      // Fall back to assess-only if pipeline unavailable
+      try {
+        await api(`/services/${encodeURIComponent(current)}/assess`, { method: "POST" });
+        if (!assessed && s.kind === "sample" && s.coding_task) await startAgent("gap");
+        else if (assessed && s.findings.some((f) => f.source !== "script" && f.status !== "verified")) await startAgent("recheck");
+      } catch (err) { showError(err); }
+    }
     renderReadiness();
   };
   document.getElementById("assess")?.addEventListener("click", assess);
@@ -304,16 +364,27 @@ async function renderReadiness() {
 }
 
 
+const _approvedForFix = new Set();
+const _manualFix = new Set();
+const _fixInstructions = new Map(); // finding id → custom instruction (overrides recommendation)
+
 async function renderFindings() {
   const s = await api(`/services/${encodeURIComponent(current)}`);
   const assessed = s.history.length > 0;
   const open = s.findings.filter((f) => f.status !== "verified");
   const closed = s.findings.filter((f) => f.status === "verified");
   const active = s.agent_runs.find((r) => r.status === "running");
-  const hasOpenAgent = open.some((f) => f.source !== "script");
   const agentCount = open.filter((f) => f.source !== "script").length;
   const scriptCount = open.filter((f) => f.source === "script").length;
   const jiraCount = open.filter((f) => f.jira_key).length;
+
+  const openIds = new Set(open.map((f) => f.id));
+  for (const id of _approvedForFix)    { if (!openIds.has(id)) _approvedForFix.delete(id); }
+  for (const id of _manualFix)         { if (!openIds.has(id)) _manualFix.delete(id); }
+  for (const id of _fixInstructions.keys()) { if (!openIds.has(id)) _fixInstructions.delete(id); }
+
+  const approvedCount = [..._approvedForFix].filter((id) => openIds.has(id)).length;
+  const undecidedAgentCount = open.filter((f) => f.source !== "script" && f.status !== "verified" && f.status !== "awaiting_verification" && !_approvedForFix.has(f.id) && !_manualFix.has(f.id)).length;
 
   // Group open findings by dimension, in canonical order
   const dimGroups = dimensions.map((d) => {
@@ -333,27 +404,105 @@ async function renderFindings() {
         <h2 style="margin:0">${esc(g.label)}</h2>
         <span class="muted" style="font-size:0.82em">${ratio}</span>
       </div>
-      ${g.findings.map((f) => findingCard(f, s.fixes)).join("")}
+      ${g.findings.map((f) => findingCard(f, s.fixes, _approvedForFix, _manualFix)).join("")}
     </section>`;
   };
+
+  const fixBtnLabel = approvedCount > 0
+    ? `Fix ${approvedCount} approved finding${approvedCount !== 1 ? "s" : ""}`
+    : null;
+
+  const headerNote = agentCount > 0 && assessed
+    ? (undecidedAgentCount > 0
+        ? `<div style="margin-bottom:16px;padding:12px 14px;border-radius:8px;background:var(--surface-2,#f4f4f6);border-left:3px solid var(--accent);font-size:0.88em">
+            <strong style="color:var(--accent)">Human review required</strong> — ${undecidedAgentCount} gap${undecidedAgentCount !== 1 ? "s" : ""} still need${undecidedAgentCount === 1 ? "s" : ""} a decision. For each finding, choose <em>Agent fixes it</em> or <em>I'll fix manually</em>. Then click <strong>Fix approved findings</strong>.
+           </div>`
+        : approvedCount > 0
+          ? `<div style="margin-bottom:16px;padding:10px 14px;border-radius:8px;background:#f0fdf4;border-left:3px solid #22c55e;font-size:0.88em">
+              <strong style="color:#16a34a">Ready to fix</strong> — ${approvedCount} finding${approvedCount !== 1 ? "s" : ""} approved. Click <strong>Fix approved findings</strong> to run the agent.
+             </div>`
+          : "")
+    : "";
 
   view.innerHTML = `<div class="page-head"><div><div class="eyebrow">${esc(s.name)}</div><h1>Findings</h1>
       <p class="sub">${!assessed ? "No assessment run yet." : `${open.length} open — <strong>${agentCount} from Agent</strong>${jiraCount ? ` (${jiraCount} Jira ticket${jiraCount !== 1 ? "s" : ""})` : ""}, <strong>${scriptCount} from scripts</strong> · ${closed.length} closed`}</p></div>
       <div class="page-actions">
-        ${hasOpenAgent && !active ? `<button class="ghost" id="run-fix">Run Fix Agent</button>` : ""}
-        <a href="#/"><button tabindex="-1">${assessed ? "Reassess" : "Go to Readiness"}</button></a>
+        ${fixBtnLabel ? `<button id="run-fix" ${active ? "disabled" : ""}>${fixBtnLabel}</button>` : ""}
+        <a href="#/"><button class="ghost" tabindex="-1" title="Re-runs the Gap Agent to verify open findings are resolved">${assessed ? "Verify fixes" : "Go to Readiness"}</button></a>
+        ${assessed ? `<a href="#/coding"><button tabindex="-1">Validate with Coding Agent</button></a>` : ""}
       </div></div>
     ${!assessed ? `<section class="card"><h2>No assessment yet</h2>
       <p class="muted">Run an assessment on the Readiness page first. The Gap Analysis Agent will surface findings here once it has run.</p>
       <div style="margin-top:12px"><a href="#/"><button>Go to Readiness</button></a></div></section>` :
-      `${dimGroups.map(dimSection).join("")}
-      ${uncatFindings.length ? `<section class="card" style="margin-bottom:16px"><h2>Uncategorised</h2>${uncatFindings.map((f) => findingCard(f, s.fixes)).join("")}</section>` : ""}
+      `${headerNote}
+      ${dimGroups.map(dimSection).join("")}
+      ${uncatFindings.length ? `<section class="card" style="margin-bottom:16px"><h2>Uncategorised</h2>${uncatFindings.map((f) => findingCard(f, s.fixes, _approvedForFix, _manualFix)).join("")}</section>` : ""}
       ${!open.length ? `<section class="card"><p class="muted">No open findings.</p></section>` : ""}`}
     ${closed.length ? `<section class="card"><h2>Closed (${closed.length})</h2><p class="muted">Proved by reassessment.</p>
       ${closed.map((f) => `<div class="check-row"><span class="check-mark ok">✓</span><div>${esc(f.title)}<div class="muted">${esc(dimLabel(f.dimension))} · ${f.source !== "script" ? "Agent" : "Script"}${f.jira_key ? ` · ${esc(f.jira_key)}` : ""}</div></div></div>`).join("")}</section>` : ""}`;
+
   document.getElementById("run-fix")?.addEventListener("click", async () => {
-    try { await startAgent("fix"); renderFindings(); } catch (error) { showError(error); }
+    try {
+      const ids = [..._approvedForFix].filter((id) => openIds.has(id));
+      // Collect any custom instructions the human edited
+      const overrides = {};
+      for (const id of ids) {
+        if (_fixInstructions.has(id)) overrides[id] = _fixInstructions.get(id);
+      }
+      await startAgent("fix", null, null, ids, Object.keys(overrides).length ? overrides : null);
+      _approvedForFix.clear();
+      renderFindings();
+    } catch (error) { showError(error); }
   });
+
+  view.querySelectorAll(".fix-decision-btn").forEach((btn) => btn.addEventListener("click", () => {
+    const id = parseInt(btn.dataset.findingId, 10);
+    const choice = btn.dataset.choice;
+    if (choice === "agent") {
+      if (_approvedForFix.has(id)) { _approvedForFix.delete(id); }
+      else { _approvedForFix.add(id); _manualFix.delete(id); }
+    } else {
+      if (_manualFix.has(id)) { _manualFix.delete(id); }
+      else { _manualFix.add(id); _approvedForFix.delete(id); }
+    }
+    renderFindings();
+  }));
+
+  // Textarea: save edits live into _fixInstructions
+  view.querySelectorAll(".fix-instr-textarea").forEach((ta) => {
+    ta.addEventListener("input", () => {
+      const id = parseInt(ta.dataset.findingId, 10);
+      const original = s.findings.find((f) => f.id === id)?.recommendation ?? "";
+      const val = ta.value.trim();
+      if (val && val !== original) _fixInstructions.set(id, val);
+      else _fixInstructions.delete(id);
+      // Update the "edited" label inline without full re-render
+      const label = ta.closest(".finding")?.querySelector(".fix-edit-btn");
+      if (label) label.textContent = _fixInstructions.has(id) ? "Reset" : "Edit";
+      const heading = ta.closest(".finding")?.querySelector(".fix-edit-btn")?.closest("div")?.querySelector("span");
+      if (heading) heading.textContent = `Proposed fix${_fixInstructions.has(id) ? " (edited)" : ""}`;
+    });
+  });
+
+  // Edit/Reset button: focus textarea or reset to original
+  view.querySelectorAll(".fix-edit-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = parseInt(btn.dataset.findingId, 10);
+      const ta = view.querySelector(`.fix-instr-textarea[data-finding-id="${id}"]`);
+      if (!ta) return;
+      if (_fixInstructions.has(id)) {
+        // Reset
+        const original = s.findings.find((f) => f.id === id)?.recommendation ?? "";
+        ta.value = original;
+        _fixInstructions.delete(id);
+        renderFindings();
+      } else {
+        ta.focus();
+        ta.select();
+      }
+    });
+  });
+
   bindFixes(renderFindings);
   loadJiraStatuses(s.findings);
 }
@@ -393,30 +542,108 @@ async function renderCoding() {
   const active = s.agent_runs.find((r) => r.status === "running");
   const diagnosis = s.agent_runs.find((r) => r.kind === "diagnose" && r.source_run_id === run?.id);
   const blocked = active || (!simulated && (!status.connected || !status.sandbox));
+
+  // Fetch live Jira stories for this service so user can pick one to validate
+  let jiraStories = [];
+  try { jiraStories = (await api(`/jira/stories?service_id=${encodeURIComponent(current)}`)) || []; } catch {}
+
+  const storyRows = jiraStories.slice(0, 10).map((story, i) =>
+    `<tr data-story-idx="${i}" data-story-json="${esc(JSON.stringify({id: story.key, title: story.summary, description: story.description || story.summary, acceptance_criteria: []}))}">
+      <td><code style="font-size:12px;font-weight:600">${esc(story.key)}</code></td>
+      <td>${esc(story.summary)}</td>
+      <td><span class="chip" style="background:${jiraStatusColor(story.status)};color:#fff;border:none;font-size:11px">${esc(story.status)}</span></td>
+      <td class="muted" style="font-size:12px">${esc(story.priority || "—")}</td>
+      <td style="text-align:right"><button class="ghost validate-row-btn" data-idx="${i}" ${blocked ? "disabled" : ""} style="font-size:12px;padding:4px 12px;min-height:0;height:28px">Validate</button></td>
+    </tr>`).join("");
+
+  const jiraSection = jiraStories.length
+    ? `<section class="card" style="margin-bottom:16px" id="jira-stories-section">
+        <h2 style="margin:0 0 4px">Validate against a Jira story</h2>
+        <p class="muted" style="margin-bottom:12px">Click Validate on any story to run the Coding Agent against it. First story runs by default.</p>
+        <div class="table-wrap"><table id="jira-story-table">
+          <thead><tr><th>Key</th><th>Summary</th><th>Status</th><th>Priority</th><th></th></tr></thead>
+          <tbody>${storyRows}</tbody>
+        </table></div>
+      </section>`
+    : "";
+
   view.innerHTML = `<div class="page-head"><div><div class="eyebrow">${esc(s.name)}</div><h1>Coding task validation</h1>
-      <p class="sub">${simulated ? "Simulated results, until the real Coding Agent is reliable." : "A real local model attempts one small task in an isolated copy. The result applies to this task, model and setup only."}</p></div>
+      <p class="sub">${simulated ? "Simulated results, until the real Coding Agent is reliable." : "Pick a story, run the Coding Agent against it, and see the result below."}</p></div>
       <div class="page-actions">
-        ${task && run?.status !== "passed" ? `<button id="validate" ${blocked ? "disabled" : ""}>${run ? "Retry" : "Validate with Coding Agent"}</button>` : ""}
-        ${!simulated && run?.status === "failed" && !diagnosis ? `<button class="ghost" id="diagnose" ${active ? "disabled" : ""}>Diagnose failure</button>` : ""}
+        ${jiraStories.length ? `<button id="validate-all" ${blocked ? "disabled" : ""}>Validate all</button>` : ""}
       </div></div>
     <div class="error" id="action-error" role="alert"></div>
     ${!simulated && !status.connected ? `<div class="callout">Ollama is not reachable. ${esc(status.error)}</div>` : ""}
-    ${task ? "" : `<div class="callout">This service has no coding task.</div>`}
-    ${task ? `<section class="split">
-      <div class="card"><div class="muted">Task</div><h2>${esc(task.id)}: ${esc(task.title)}</h2><p style="margin-top:6px">${esc(task.description)}</p></div>
+    ${jiraSection}
+    ${run ? `<section class="split" style="margin-top:8px">
+      <div class="card"><div class="muted">Last run task</div><h2 style="font-size:16px;margin-top:4px">${esc(run.title ?? "")}</h2></div>
       <div class="card"><div class="muted">Outcome</div>${codingSummary(run)}</div>
     </section>` : ""}
     ${run ? resultCards(run) : ""}
+    ${!simulated && run?.status === "failed" && !diagnosis ? `<div style="margin-bottom:12px"><button class="ghost" id="diagnose" ${active ? "disabled" : ""}>Diagnose failure</button></div>` : ""}
     ${!simulated && diagnosis && diagnosis.status !== "running" ? `<section class="card" style="margin-bottom:16px"><h2>Diagnosis</h2>
       <p class="muted">Routed to ${diagnosis.result.route === "script" ? "a known-pattern script" : `the Gap Analysis Agent (${esc(diagnosis.model)})`}.</p>
       ${(diagnosis.result.outcomes ?? []).map((o) => `<div class="check-row"><span></span><div>${o.action === "updated" ? "Added evidence to" : "Opened"} a finding: <a href="#/findings">${esc(o.title)}</a></div></div>`).join("") || `<p>No repository cause found. This looks like the model's own mistake.</p>`}
     </section>` : ""}
     <p class="muted" style="margin-top:8px;font-size:0.85em">Full trace available on the <a href="#/runs/coding">Runs page</a> — click any row to expand.</p>`;
-  const launch = (id, kind, source) => document.getElementById(id)?.addEventListener("click", async () => {
-    try { await startAgent(kind, source); renderCoding(); } catch (error) { showError(error); }
+
+  document.getElementById("diagnose")?.addEventListener("click", async () => {
+    try { await startAgent("diagnose", run?.id); renderCoding(); } catch (error) { showError(error); }
   });
-  launch("validate", "coding");
-  launch("diagnose", "diagnose", run?.id);
+
+  // Per-row Validate buttons
+  async function runStory(tr, btn) {
+    const storyJson = tr.dataset.storyJson;
+    if (!storyJson) return;
+    let task; try { task = JSON.parse(storyJson); } catch { return; }
+    view.querySelectorAll(".validate-row-btn").forEach(b => b.disabled = true);
+    const validateAll = document.getElementById("validate-all");
+    if (validateAll) validateAll.disabled = true;
+    btn.textContent = "Running…";
+    tr.classList.add("selected-row");
+    try { await startAgent("coding", null, task); renderCoding(); }
+    catch (error) {
+      showError(error);
+      btn.disabled = false;
+      btn.textContent = "Validate";
+    }
+  }
+
+  view.querySelectorAll(".validate-row-btn").forEach(btn => {
+    const tr = btn.closest("tr");
+    btn.addEventListener("click", (e) => { e.stopPropagation(); runStory(tr, btn); });
+  });
+
+  // Validate all — runs stories one by one (polls until each completes)
+  document.getElementById("validate-all")?.addEventListener("click", async () => {
+    const rows = [...view.querySelectorAll("#jira-story-table tbody tr")];
+    if (!rows.length) return;
+    const allBtns = view.querySelectorAll(".validate-row-btn");
+    allBtns.forEach(b => b.disabled = true);
+    document.getElementById("validate-all").disabled = true;
+    document.getElementById("validate-all").textContent = "Running…";
+    for (const tr of rows) {
+      const btn = tr.querySelector(".validate-row-btn");
+      const storyJson = tr.dataset.storyJson;
+      if (!storyJson) continue;
+      let task; try { task = JSON.parse(storyJson); } catch { continue; }
+      view.querySelectorAll("#jira-story-table tbody tr").forEach(r => r.classList.remove("selected-row"));
+      tr.classList.add("selected-row");
+      if (btn) btn.textContent = "Running…";
+      try {
+        await startAgent("coding", null, task);
+        // Poll until run completes
+        for (let i = 0; i < 120; i++) {
+          await new Promise(r => setTimeout(r, 3000));
+          const svc = await api(`/services/${encodeURIComponent(current)}`);
+          const lastRun = latestRun(svc, "coding");
+          if (lastRun && lastRun.status !== "running") break;
+        }
+        if (btn) btn.textContent = "Done";
+      } catch { if (btn) { btn.textContent = "Validate"; btn.disabled = false; } }
+    }
+    renderCoding();
+  });
 }
 
 function copyButton(cmd) {
@@ -638,9 +865,11 @@ function heatCell(value, tip) {
 function fmtPct(v) { return v == null ? "—" : (v * 100).toFixed(0) + "%"; }
 function fmtNum(v) { return v == null ? "—" : String(v); }
 function fmtF1(v) { return v == null ? "—" : v.toFixed(3); }
-function fmtDur(s) { return s == null ? "—" : s < 60 ? s + "s" : Math.round(s / 60) + "m " + Math.round(s % 60) + "s"; }
+function fmtDur(s) { return s == null || s < 0 ? "—" : s < 60 ? s.toFixed(1) + "s" : Math.round(s / 60) + "m " + Math.round(s % 60) + "s"; }
 function fmtDate(iso) { if (!iso) return "—"; const d = new Date(iso); return d.toLocaleDateString() + " " + d.toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"}); }
 function modelChip(m) { return m ? `<span class="chip">${esc(m.split(":")[0].split("/").pop())}</span>` : "—"; }
+// config_hash stored as system_prompt_hash — last 6 chars shown as version label.
+function versionChip(hash) { return hash ? `<span class="chip" style="font-family:monospace;font-size:0.75em;opacity:0.8" title="Config version: system prompt + inference params + provider">v·${esc(hash.slice(-6))}</span>` : ""; }
 
 function metricCell(val, good, bad) {
   const pct = val == null ? null : Math.round(val * 100);
@@ -650,120 +879,147 @@ function metricCell(val, good, bad) {
 
 async function renderEvals() {
   const data = await api("/evals");
-  const gap = data.gap || [], fix = data.fix || [], coding = data.coding || [], recheck = data.recheck || [];
+  const filterSvc = (rows) => (rows || []).filter(r => r.service_id === current);
+  const gap = filterSvc(data.gap), fix = filterSvc(data.fix), coding = filterSvc(data.coding), recheck = filterSvc(data.recheck);
 
   function gapTable(rows) {
-    if (!rows.length) return `<p class="muted">No gap agent runs yet.</p>`;
+    if (!rows.length) return `<p class="muted">No gap agent runs yet for this service.</p>`;
     return `<div class="table-wrap"><table>
       <thead><tr>
-        <th>Date</th><th>Service</th><th>Model</th>
+        <th>Date</th><th>Kind</th><th>Model</th><th>Version</th>
         <th class="num" title="Ground truth gaps available">GT</th>
         <th class="num" title="Agent findings created">Found</th>
         <th class="num" title="True positives — matched ground truth">TP</th>
         <th class="num" title="False positives — hallucinated">FP</th>
         <th class="num" title="False negatives — missed">FN</th>
         <th class="num">Recall</th><th class="num">Precision</th><th class="num">F1</th>
-        <th>Status</th><th>Cost</th><th>Trace</th>
+        <th>Status</th><th class="num">Cost</th><th class="num">Duration</th><th class="num" title="Output tokens per second">t/s</th><th>Trace</th>
       </tr></thead>
       <tbody>${rows.map(r => {
         const hasGT = r.eval_gt_count != null;
         const s = r.result_summary || {};
+        const dur = r.duration_s ?? (r.started_at && r.finished_at ? (new Date(r.finished_at) - new Date(r.started_at)) / 1000 : null);
+        const tps = (r.completion_tokens && dur) ? (r.completion_tokens / dur).toFixed(1) : "—";
+        const kindLabel = r.kind === "recheck"
+          ? `<span class="chip" title="Re-ran gap analysis on specific findings to confirm closure">Re-check</span>`
+          : `<span class="chip" style="background:color-mix(in srgb,var(--accent) 12%,transparent);border-color:var(--accent);color:var(--accent-ink)">Full scan</span>`;
         return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
-          <td>${esc(r.service_name)}</td>
+          <td>${kindLabel}</td>
           <td>${modelChip(r.model)}</td>
+          <td>${versionChip(r.system_prompt_hash)}</td>
           <td class="num">${hasGT ? r.eval_gt_count : "<span class='muted'>n/a</span>"}</td>
-          <td class="num">${fmtNum(s.findings_created)}</td>
+          <td class="num">${fmtNum(s.findings_scored ?? s.findings_created)}</td>
           <td class="num">${hasGT ? fmtNum(r.eval_tp) : "—"}</td>
           <td class="num">${hasGT ? fmtNum(r.eval_fp) : "—"}</td>
           <td class="num">${hasGT ? fmtNum(r.eval_fn) : "—"}</td>
           ${hasGT ? metricCell(r.eval_recall, 0.8, 0.5) : "<td class='num muted'>—</td>"}
-          ${hasGT ? metricCell(r.eval_precision, 0.8, 0.5) : "<td class='num muted'>—</td>"}
+          ${hasGT ? (r.eval_precision != null ? metricCell(r.eval_precision, 0.8, 0.5) : "<td class='num muted' title='Undefined: agent made no claims'>—</td>") : "<td class='num muted'>—</td>"}
           <td class="num" style="font-weight:600">${hasGT ? fmtF1(r.eval_f1) : "—"}</td>
           <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip bad">${esc(r.status)}</span>`}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
-          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
+          <td class="num">${fmtDur(dur)}</td>
+          <td class="num">${tps}</td>
+          <td><span class="muted" style="font-size:0.8em">↕</span></td>
         </tr>`;
       }).join("")}</tbody></table></div>
-      <p class="muted" style="margin-top:8px">Ground truth covers: identity-service, payments-service, ledger-service, fraud-service (5 planted gaps). Green ≥80 %, amber ≥50 %, red &lt;50 %.</p>`;
+      <p class="muted" style="margin-top:8px"><strong>Full scan</strong> — full gap analysis across all 8 dimensions. <strong>Re-check</strong> — re-runs gap analysis on specific open findings after a fix, to confirm they're closed. Ground truth metrics (GT/TP/FP/FN) available for: identity-service, payments-service, ledger-service, fraud-service.</p>`;
   }
 
   function fixTable(rows) {
-    if (!rows.length) return `<p class="muted">No fix agent runs yet.</p>`;
+    if (!rows.length) return `<p class="muted">No fix agent runs yet for this service.</p>`;
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Date</th><th>Service</th><th>Model</th>
-        <th class="num">Attempted</th><th class="num">Succeeded</th><th class="num">Success rate</th>
-        <th>Duration</th><th>Cost</th><th>Status</th><th>Trace</th>
+      <thead><tr><th>Date</th><th>Model</th><th>Version</th>
+        <th class="num" title="Total findings processed">Attempted</th>
+        <th class="num" title="Findings with files committed">Fixed</th>
+        <th class="num" title="Fix rate = fixed / attempted">Fix rate</th>
+        <th class="num" title="Needs human decision">Needs decision</th>
+        <th class="num" title="Cannot be auto-fixed">Can't fix</th>
+        <th class="num">Duration</th><th class="num">Cost</th><th>Status</th><th>Trace</th>
       </tr></thead>
       <tbody>${rows.map(r => {
         const s = r.result_summary || {};
-        const rate = s.attempted ? s.succeeded / s.attempted : null;
+        const fixed = s.fixed ?? 0;
+        const needs = s.needs_decision ?? 0;
+        const cantFix = s.cant_fix ?? 0;
+        const attempted = s.attempted || 0;
+        const rate = attempted ? fixed / attempted : null;
         return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
-          <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
-          <td class="num">${fmtNum(s.attempted)}</td>
-          <td class="num">${fmtNum(s.succeeded)}</td>
+          <td>${versionChip(r.system_prompt_hash)}</td>
+          <td class="num">${attempted || "—"}</td>
+          <td class="num" style="color:var(--green,#2d9f5d);font-weight:600">${fixed || "—"}</td>
           ${metricCell(rate, 0.8, 0.5)}
-          <td>${fmtDur(r.duration_s)}</td>
+          <td class="num" style="color:var(--amber,#b45309)">${needs || "—"}</td>
+          <td class="num muted">${cantFix || "—"}</td>
+          <td class="num">${fmtDur(r.duration_s)}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
           <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip bad">${esc(r.status)}</span>`}</td>
-          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
+          <td><span class="muted" style="font-size:0.8em">↕</span></td>
         </tr>`;
-      }).join("")}</tbody></table></div>`;
+      }).join("")}</tbody></table></div>
+      <p class="muted" style="margin-top:8px">Fix rate = findings with committed files / findings attempted. <strong>Needs decision</strong> = agent couldn't complete automatically, requires human input. <strong>Can't fix</strong> = not auto-fixable by design.</p>`;
   }
 
   function codingTable(rows) {
-    if (!rows.length) return `<p class="muted">No coding agent runs yet.</p>`;
+    if (!rows.length) return `<p class="muted">No coding agent runs yet for this service.</p>`;
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Date</th><th>Service</th><th>Model</th>
-        <th>Result</th><th>Duration</th><th>Cost</th><th>Status</th><th>Trace</th>
+      <thead><tr><th>Date</th><th>Model</th><th>Version</th>
+        <th>Story</th><th>Result</th>
+        <th class="num" title="Tests run by the agent">Tests</th>
+        <th class="num" title="Checks passed / total">Checks</th>
+        <th class="num" title="Files the agent changed">Files</th>
+        <th class="num">Duration</th><th class="num">Cost</th><th>Trace</th>
       </tr></thead>
       <tbody>${rows.map(r => {
         const s = r.result_summary || {};
-        const badge = s.passed === true ? '<span class="chip ok">passed</span>'
-                    : s.passed === false ? '<span class="chip bad">failed</span>'
-                    : `<span class="chip">${esc(r.status)}</span>`;
+        const verdict = r.status === "passed" ? '<span class="chip ok">Passed</span>'
+                      : r.status === "failed" ? '<span class="chip bad">Failed</span>'
+                      : r.status === "running" ? '<span class="chip">Running…</span>'
+                      : `<span class="chip">${esc(r.status)}</span>`;
+        const taskId = s.task_id || r.title?.match(/([A-Z]+-\d+)/)?.[1] || "—";
+        const taskTitle = s.task_title || "";
+        const checksPassed = s.checks_passed ?? null;
+        const checksTotal = s.checks_total ?? 0;
+        const filesChanged = s.files_changed ?? 0;
+        const testsRan = s.tests_ran;
         return `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
           <td>${fmtDate(r.started_at)}</td>
-          <td>${esc(r.service_name)}</td>
           <td>${modelChip(r.model)}</td>
-          <td>${badge}</td>
-          <td>${fmtDur(r.duration_s)}</td>
+          <td>${versionChip(r.system_prompt_hash)}</td>
+          <td style="max-width:220px"><code style="font-size:11px;font-weight:600">${esc(taskId)}</code>${taskTitle ? `<div class="muted" style="font-size:11px;margin-top:2px;white-space:normal">${esc(taskTitle.slice(0,60))}${taskTitle.length>60?"…":""}</div>` : ""}</td>
+          <td>${verdict}</td>
+          <td class="num">${testsRan != null ? testsRan : "—"}</td>
+          <td class="num">${checksTotal ? `${checksPassed}/${checksTotal}` : "—"}</td>
+          <td class="num">${filesChanged || "—"}</td>
+          <td class="num">${fmtDur(r.duration_s)}</td>
           <td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
-          <td>${r.status === "passed" ? '<span class="chip ok">passed</span>' : r.status === "failed" ? '<span class="chip bad">failed</span>' : `<span class="chip">${esc(r.status)}</span>`}</td>
-          <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
+          <td><span class="muted" style="font-size:0.8em">↕</span></td>
         </tr>`;
-      }).join("")}</tbody></table></div>`;
+      }).join("")}</tbody></table></div>
+      <p class="muted" style="margin-top:8px">Result is measured by running the service's tests after the agent's changes — not from the agent's self-report. Checks = source changed / test changed / all tests pass.</p>`;
   }
 
   // Active tab state
   const activeTab = (location.hash.split("/")[2]) || "gap";
-  const tabs = [["gap", "Gap Agent"], ["fix", "Fix Agent"], ["coding", "Coding Agent"], ["recheck", "Recheck"]];
+  const allGapRows = [...gap, ...recheck];
+  const tabs = [["gap", "Gap Agent"], ["fix", "Fix Agent"], ["coding", "Coding Agent"]];
+  const tabCounts = { gap: allGapRows.length, fix: fix.length, coding: coding.length };
   const tabBar = tabs.map(([k, l]) =>
     `<a href="#/runs/${k}" class="tab${activeTab === k ? " active" : ""}">${l}
-      <span class="chip">${(data[k] || []).length}</span></a>`
+      <span class="chip">${tabCounts[k]}</span></a>`
   ).join("");
 
   let body = "";
-  if (activeTab === "gap") body = gapTable(gap);
+  if (activeTab === "gap") body = gapTable(allGapRows);
   else if (activeTab === "fix") body = fixTable(fix);
   else if (activeTab === "coding") body = codingTable(coding);
-  else if (activeTab === "recheck") {
-    if (!recheck.length) body = `<p class="muted">No recheck runs yet.</p>`;
-    else body = `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Service</th><th>Model</th><th>Duration</th><th>Cost</th><th>Status</th><th>Trace</th></tr></thead>
-      <tbody>${recheck.map(r => `<tr data-run-id="${esc(String(r.id))}" data-service-id="${esc(r.service_id)}" style="cursor:pointer" title="Click to view trace">
-        <td>${fmtDate(r.started_at)}</td><td>${esc(r.service_name)}</td><td>${modelChip(r.model)}</td>
-        <td>${fmtDur(r.duration_s)}</td><td class="num">${r.cost_usd ? "$" + r.cost_usd.toFixed(4) : "—"}</td>
-        <td>${r.status === "completed" ? '<span class="chip ok">completed</span>' : `<span class="chip">${esc(r.status)}</span>`}</td>
-        <td><span class="muted" style="font-size:0.8em">↕ trace</span></td>
-      </tr>`).join("")}</tbody></table></div>
-      <p class="muted" style="margin-top:8px">Recheck outcomes are shown in Findings. Click a row to expand the trace.</p>`;
-  }
 
+  const svcName = services.find(s => s.id === current)?.name ?? current;
   view.innerHTML = `<div class="page-head"><div>
       <h1>Run history</h1>
-      <p class="sub">Every agent run across all services. Gap agent scores include ground truth metrics (precision/recall/F1) so you can compare models side by side.</p>
+      <p class="sub">Agent runs for <strong>${esc(svcName)}</strong>. Use the service selector above to switch. Gap agent scores include ground truth metrics (precision/recall/F1) so you can compare models side by side.</p>
     </div></div>
     <div class="tab-bar" style="display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--line);padding-bottom:0">${tabBar}</div>
     <section class="card">${body}</section>`;
@@ -780,7 +1036,18 @@ async function renderEvals() {
       const run = svc.agent_runs.find(r => String(r.id) === tr.dataset.runId);
       const expand = document.createElement("tr");
       expand.className = "trace-expand";
+      const dur = run?.duration_s ?? (run?.started_at && run?.finished_at ? (new Date(run.finished_at) - new Date(run.started_at)) / 1000 : null);
+      const tps = (run?.completion_tokens && dur) ? (run.completion_tokens / dur).toFixed(1) : null;
+      const metricsStrip = `<div style="display:flex;gap:20px;flex-wrap:wrap;padding:8px 0 12px;font-size:0.85em;color:var(--muted)">
+        ${run?.system_prompt_hash ? `<span title="Config version: system prompt + inference params + provider"><b>version</b> <code style="font-size:0.9em">${esc(run.system_prompt_hash)}</code></span>` : ""}
+        ${dur != null ? `<span><b>duration</b> ${fmtDur(dur)}</span>` : ""}
+        ${tps ? `<span><b>t/s</b> ${tps}</span>` : ""}
+        ${run?.prompt_tokens ? `<span><b>prompt tokens</b> ${run.prompt_tokens.toLocaleString()}</span>` : ""}
+        ${run?.completion_tokens ? `<span><b>completion tokens</b> ${run.completion_tokens.toLocaleString()}</span>` : ""}
+        ${run?.cost_usd ? `<span><b>cost</b> $${run.cost_usd.toFixed(4)}</span>` : ""}
+      </div>`;
       expand.innerHTML = `<td colspan="20" style="padding:0 16px 12px;background:var(--surface)"><div style="border-left:3px solid var(--accent);padding-left:12px">
+        ${metricsStrip}
         ${run?.trace?.length ? traceList(run.trace) : "<p class='muted' style='padding:8px 0'>No trace recorded.</p>"}
       </div></td>`;
       tr.after(expand);
@@ -815,11 +1082,20 @@ async function renderRegistry() {
     if (!typeRows.length) return "";
     const hasEval = typeRows.some(r => r.avg_precision != null || r.avg_recall != null);
     const hasHall = typeRows.some(r => r.avg_hallucination_rate != null);
+    // Assign version numbers per model family (v1, v2, v3...) in order of appearance
+    const modelVersionCounts = {};
+    const versionMap = new Map();
+    typeRows.forEach(r => {
+      const family = r.model.includes("/") ? r.model.split("/").pop() : r.model;
+      modelVersionCounts[family] = (modelVersionCounts[family] || 0) + 1;
+      versionMap.set(`${r.model}::${r.prompt_hash}`, `v${modelVersionCounts[family]}`);
+    });
     return `<section class="card" style="margin-bottom:16px">
       <h2 style="text-transform:capitalize">${type} agent</h2>
       <div class="table-wrap"><table>
         <thead><tr>
-          <th>Model</th>
+          <th>Model family</th>
+          <th>Version</th>
           <th>Prompt</th>
           <th class="num">Runs</th>
           <th class="num">Fail %</th>
@@ -833,9 +1109,11 @@ async function renderRegistry() {
         </tr></thead>
         <tbody>${typeRows.map(r => {
           const failRate = r.run_count ? (r.failure_count / r.run_count * 100).toFixed(1) + "%" : "—";
-          const model = r.model.includes("/") ? r.model.split("/").pop() : r.model;
+          const family = r.model.includes("/") ? r.model.split("/").pop() : r.model;
+          const version = versionMap.get(`${r.model}::${r.prompt_hash}`) || "v1";
           return `<tr>
-            <td title="${esc(r.model)}">${esc(model)}</td>
+            <td title="${esc(r.model)}">${esc(family)}</td>
+            <td style="font-weight:500;font-size:13px">${version}</td>
             <td><code style="font-size:11px">${esc(r.prompt_hash)}</code></td>
             <td class="num">${r.run_count}</td>
             <td class="num">${failRate}</td>
@@ -854,7 +1132,7 @@ async function renderRegistry() {
 
   view.innerHTML = `
     <h1>Model Registry</h1>
-    <p class="muted" style="margin-bottom:20px">Aggregated performance per model × agent type × prompt version. Updated after every run.</p>
+    <p class="muted" style="margin-bottom:20px">Each row is one configuration (model family + prompt version). Version numbers are assigned per model family within each agent type. Updated after every run.</p>
     ${rows.length === 0
       ? `<section class="card"><p class="muted">No runs recorded yet. Run an agent to populate the registry.</p></section>`
       : agentTypes.map(t => agentSection(t, byType[t])).join("")}`;

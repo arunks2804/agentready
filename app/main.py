@@ -97,6 +97,12 @@ class TransitionIn(BaseModel):
     team: str | None = Field(default=None, max_length=80)
 
 
+class DecideIn(BaseModel):
+    choice: str | None = Field(default=None, max_length=1000)
+    wont_fix: bool = False
+    done: bool = False  # human manually fixed a cant_fix item
+
+
 class TraceEvent(BaseModel):
     step: int
     action: str = Field(max_length=2000)
@@ -127,7 +133,7 @@ class SettingsIn(BaseModel):
     run_budget_s: int = Field(default=1200, ge=30, le=3600)
     num_ctx: int = Field(default=12288, ge=2048, le=65536)
     num_predict: int = Field(default=1500, ge=128, le=8192)
-    gap_max_steps: int = Field(default=10, ge=1, le=30)
+    gap_max_steps: int = Field(default=30, ge=1, le=60)
     coding_max_steps: int = Field(default=14, ge=1, le=40)
     test_timeout_s: int = Field(default=30, ge=5, le=120)
 
@@ -135,6 +141,9 @@ class SettingsIn(BaseModel):
 class AgentRunIn(BaseModel):
     kind: Literal["gap", "recheck", "coding", "diagnose", "fix"]
     source_run_id: int | None = None
+    task: dict | None = None  # Optional custom Jira story to use as the coding task
+    finding_ids: list[int] | None = None  # For fix runs: only fix these findings (None = all open)
+    fix_instructions: dict[str, str] | None = None  # finding_id → human override instruction
 
 
 def _require_service(service_id):
@@ -217,6 +226,7 @@ def get_evals():
             "kind": r["kind"],
             "status": r["status"],
             "model": r.get("model") or "",
+            "system_prompt_hash": r.get("system_prompt_hash"),
             "started_at": r["started_at"],
             "finished_at": r.get("finished_at"),
             "duration_s": duration_s,
@@ -243,22 +253,41 @@ def get_evals():
             outcomes = result.get("outcomes", [])
             created = sum(1 for o in outcomes if o.get("action") == "created")
             updated = sum(1 for o in outcomes if o.get("action") == "updated")
-            return {"findings_created": created, "findings_updated": updated, "total": len(outcomes)}
+            scored = created + updated  # all findings the agent produced (created or updated)
+            return {"findings_created": created, "findings_updated": updated, "findings_scored": scored, "total": len(outcomes)}
         if kind == "fix":
             outcomes = result.get("outcomes", [])
-            succeeded = sum(1 for o in outcomes if o.get("fixed_files") and not o.get("error"))
-            return {"attempted": len(outcomes), "succeeded": succeeded}
+            fixed = sum(1 for o in outcomes if o.get("fixed_files") and not o.get("error"))
+            needs_decision = sum(1 for o in outcomes if o.get("needs_decision"))
+            cant_fix = sum(1 for o in outcomes if o.get("cant_fix"))
+            errors = sum(1 for o in outcomes if o.get("error") and not o.get("fixed_files"))
+            return {
+                "attempted": len(outcomes),
+                "succeeded": fixed,
+                "fixed": fixed,
+                "needs_decision": needs_decision,
+                "cant_fix": cant_fix,
+                "errors": errors,
+            }
         if kind == "coding":
+            checks = result.get("checks") or []
+            checks_passed = sum(1 for c in checks if c.get("passed"))
+            task = result.get("task") or {}
             return {
                 "passed": result.get("passed"),
-                "tests_passed": result.get("tests_passed"),
-                "tests_total": result.get("tests_total"),
+                "tests_ran": result.get("tests_ran"),
+                "checks_passed": checks_passed,
+                "checks_total": len(checks),
+                "files_changed": len(result.get("changed_files") or []),
+                "task_id": task.get("id"),
+                "task_title": task.get("title"),
                 "test_output_tail": (result.get("test_output") or "")[-300:],
             }
         if kind == "recheck":
             outcomes = result.get("outcomes", [])
             resolved = sum(1 for o in outcomes if o.get("action") == "resolved")
-            return {"checked": len(outcomes), "resolved": resolved}
+            scored = sum(1 for o in outcomes if o.get("action") in ("created", "updated"))
+            return {"checked": len(outcomes), "resolved": resolved, "findings_scored": scored}
         return {}
 
     all_runs = store.list_all_agent_runs()
@@ -311,10 +340,65 @@ def get_service(service_id: str):
 
 @app.post("/api/services/{service_id}/assess")
 def assess_service(service_id: str):
+    """Script-only quick assess — returns score immediately, no agents."""
     service = _require_service(service_id)
     _assessment_id, new_finding_ids = store.assess(service_id, "reassessment")
     jobs.jira_create_script_stories(service, new_finding_ids)
     return store.service_detail(service_id)
+
+
+@app.post("/api/services/{service_id}/pipeline", status_code=202)
+def start_pipeline(service_id: str):
+    """Start the full pipeline: script assess → gap → fix (auto), pausing for human input.
+
+    Returns immediately with the gap run_id. Poll GET /api/agent-runs/{run_id} for progress.
+    After the pipeline pauses (needs_decision or cant_fix findings), the human reviews them
+    via POST /api/findings/{id}/decide, then calls this endpoint again to continue.
+    """
+    service = _require_service(service_id)
+    try:
+        run_id = jobs.start_pipeline(service)
+    except jobs.JobError as e:
+        raise HTTPException(409, str(e))
+    return {"run_id": run_id, "status": "started"}
+
+
+@app.get("/api/services/{service_id}/pipeline/status")
+def pipeline_status(service_id: str):
+    """Returns the current pipeline state for the service.
+
+    phase:
+      idle          — no pipeline has run yet
+      running       — gap or fix agent is currently running
+      needs_input   — paused; human must act on needs_decision/cant_fix findings
+      complete      — all findings resolved (or max rounds hit with nothing left to fix)
+    """
+    _require_service(service_id)
+    detail = store.service_detail(service_id)
+    findings = store.list_findings(service_id=service_id)
+    needs_decision = [f for f in findings if f["status"] == "needs_decision"]
+    cant_fix = [f for f in findings if f["status"] == "cant_fix"]
+    open_f = [f for f in findings if f["status"] == "open"]
+
+    if jobs.busy():
+        phase = "running"
+    elif needs_decision or cant_fix:
+        phase = "needs_input"
+    elif not open_f:
+        phase = "complete"
+    else:
+        phase = "idle"
+
+    return {
+        "phase": phase,
+        "score": detail.get("score"),
+        "open": len(open_f),
+        "needs_decision": [{"id": f["id"], "title": f["title"], "suggestion": f.get("decision_suggestion")}
+                           for f in needs_decision],
+        "cant_fix": [{"id": f["id"], "title": f["title"], "instructions": f.get("decision_suggestion")}
+                     for f in cant_fix],
+        "agent_running": jobs.busy(),
+    }
 
 
 @app.post("/api/services/{service_id}/fixes/{fix_id}/apply")
@@ -456,7 +540,8 @@ def start_agent_run(service_id: str, body: AgentRunIn):
     if service["kind"] != "sample" and body.kind == "coding":
         raise HTTPException(422, "AgentReady only runs code in bundled sample repositories.")
     try:
-        return {"id": jobs.start(service, body.kind, body.source_run_id)}
+        fix_instructions = {int(k): v for k, v in body.fix_instructions.items()} if body.fix_instructions else None
+        return {"id": jobs.start(service, body.kind, body.source_run_id, task=body.task, finding_ids=body.finding_ids, fix_instructions=fix_instructions)}
     except (jobs.JobError, sandbox.SandboxError, ollama.OllamaError) as error:
         raise HTTPException(409, str(error)) from error
 
@@ -487,6 +572,20 @@ def transition(finding_id: int, body: TransitionIn):
     return {"ok": True}
 
 
+@app.post("/api/findings/{finding_id}/decide")
+def decide(finding_id: int, body: DecideIn):
+    """Record a human decision on a needs_decision or cant_fix finding.
+    - choice='...'   → pick an option; fix agent will execute it on the next run
+    - done=true      → human manually resolved a cant_fix item; marks it verified
+    - wont_fix=true  → permanently skip this finding"""
+    if not body.choice and not body.wont_fix and not body.done:
+        raise HTTPException(422, "Provide choice, done=true, or wont_fix=true")
+    result = store.record_decision(finding_id, body.choice, body.wont_fix, body.done)
+    if result is None:
+        raise HTTPException(404, "Finding not found")
+    return {"ok": True, "wont_fix": body.wont_fix, "done": body.done}
+
+
 @app.get("/api/traces")
 def get_traces():
     return store.list_traces()
@@ -510,6 +609,11 @@ def demo_reset():
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/demo")
+def demo():
+    return FileResponse(STATIC / "demo.html")
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

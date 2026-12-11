@@ -120,8 +120,37 @@ class Report(BaseModel):
 
 
 GAP_SYSTEM = """You are the Gap Analysis Agent in AgentReady. Scripts have already checked objective facts such as whether files exist.
-Your job is what scripts cannot judge: whether the documentation and API contract are correct and usable by a coding agent.
-Method: read the docs, the API contract and every source file. Then go through each specific claim the docs and the contract make, including how to change the service, what values are allowed and what responses contain, and test that claim against the code. A claim the code contradicts is a finding.
+Your job is what scripts cannot judge: whether the documentation, API contract, and code are correct and usable by a coding agent.
+
+You MUST investigate all 21 required checks below. For each one, read the relevant files and report a finding if the answer is NO or PARTIAL. If a check passes cleanly, move on — only report problems.
+
+REQUIRED CHECKS (deep dives on what scripts already found exist):
+1.  catalog_quality — Is the catalog description meaningful, or just a placeholder like "TODO"?
+2.  codeowners_quality — Does CODEOWNERS actually reflect the real team structure?
+3.  readme_quality — Does the README explain what the service does, its boundaries, and key conventions — or is it a stub?
+4.  architecture_quality — Does the architecture doc explain components, data flow, and boundaries clearly?
+5.  agent_guide_quality — Are the agent instructions complete enough for a coding agent to work from?
+6.  api_spec_quality — Is the API contract complete, with all endpoints and fields documented?
+7.  api_examples_quality — Are the examples in the contract realistic and correct?
+8.  dependency_manifest_quality — Are dependencies current and complete?
+9.  setup_completeness — Can someone actually follow the setup steps from scratch? Do the commands work?
+10. env_vars_completeness — Are ALL env vars the code reads documented? Search for os.getenv and os.environ.
+11. test_coverage — Do tests cover the main business flows and edge cases, not just trivial happy paths?
+12. test_command_accuracy — Is the documented test command correct and does it actually run?
+13. logging_quality — Is logging meaningful enough to debug production issues?
+14. runbook_quality — Does the runbook cover actual failure scenarios a coding agent would encounter?
+15. ci_quality — Does CI run meaningful checks or is it a stub?
+16. definition_of_done_quality — Is the definition of done specific enough to guide a coding agent?
+17. issue_template_quality — Do tickets capture enough context for a coding agent to understand the work?
+
+REQUIRED CHECKS (additional — not covered by scripts):
+18. api_drift — Compare every endpoint, field, and type in the API contract against the source code. Any mismatch is a finding.
+19. downstream_dependencies — Search the code for HTTP calls, DB connections, external URLs. Are they documented? Are failure modes explained?
+20. observability — Can a coding agent debug a failure without production access? Is structured logging and error context in place?
+21. subtle_secrets — Search the code for embedded credentials, hardcoded tokens, connection strings with passwords, or API keys not read from env vars.
+
+Method: list all files first. Then read EVERY relevant file — docs, API contract, all source files, all test files, env examples, CI config. Then go through each of the 21 checks systematically. Do not submit until you have investigated all 21.
+
 Rules:
 - Report only problems you can support. Every citation must quote one line copied exactly from a file you read.
 - Use certainty "confirmed" when the quotes prove the problem, and "hypothesis" when they only suggest it.
@@ -182,6 +211,22 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
     """Returns proposed findings. Citations that do not check out are sent back to the agent."""
     workspace = sandbox.Workspace(repo_path)
 
+    # Pre-read all relevant files so the agent starts with full context.
+    all_files = workspace.files()
+    relevant = [f for f in all_files if (
+        f.startswith("src/") or f.startswith("tests/") or f.startswith("docs/") or
+        f.startswith(".github/") or
+        f.lower() in ("readme.md", "agents.md", "claude.md", "codeowners",
+                      ".env.example", ".env.sample", "catalog-info.yaml") or
+        "openapi" in f.lower() or "config" in f.lower()
+    )]
+    file_context_parts = []
+    for rel in relevant:
+        content = workspace.read_file(rel)
+        file_context_parts.append(f"=== {rel} ===\n{content[:3000]}")
+    file_context = "\n\n".join(file_context_parts)
+    prompt = prompt + f"\n\nALL RELEVANT FILES (already loaded for you):\n\n{file_context}\n\nNow investigate all 21 checks. Use search to find patterns in files not shown above (e.g. search for 'os.getenv', 'http', 'password'). Then call submit_report."
+
     attempts = []
     citation_stats = {"attempts": 0, "hallucinated": 0}
 
@@ -202,8 +247,14 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
                 item.pop("existing_finding_id", None)
         report = Report.model_validate(args)
         attempts.append(1)
-        if not report.findings and len(workspace.read_paths) < 2:
-            raise ValueError("Read the documentation and the source code before you report.")
+        all_files = workspace.files()
+        required = [f for f in all_files if (
+            f.startswith("src/") or f.startswith("tests/") or
+            f.lower() in ("readme.md",) or "openapi" in f.lower()
+        )]
+        unread_required = [f for f in required if f not in workspace.read_paths]
+        if unread_required and len(attempts) == 1:
+            raise ValueError(f"You must read these files before submitting: {', '.join(unread_required)}. Use read_file on each one first.")
         problems, valid = [], []
         for finding in report.findings:
             for c in finding.evidence:
@@ -221,7 +272,15 @@ def gap_analysis(settings, repo_path, prompt, existing_ids, record, totals=None,
         return Report(findings=valid)
 
     def unread():
-        wanted = [f for f in workspace.files() if f.startswith("src/") or f.lower() == "readme.md" or "openapi" in f]
+        all_files = workspace.files()
+        wanted = [f for f in all_files if (
+            f.startswith("src/") or
+            f.startswith("tests/") or
+            f.startswith("docs/") or
+            f.lower() in ("readme.md", "agents.md", "claude.md", ".env.example", ".env.sample", ".env.template") or
+            "openapi" in f.lower() or
+            "config" in f.lower()
+        )]
         left = [f for f in wanted if f not in workspace.read_paths]
         return f"You have not read these files yet: {', '.join(left)}. Read them with read_file." if left else None
 

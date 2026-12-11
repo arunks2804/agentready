@@ -9,7 +9,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-GROUND_TRUTH_PATH = Path(__file__).resolve().parent.parent / "samples" / "novapay" / "eval" / "ground_truth.json"
+GROUND_TRUTH_PATH = Path(__file__).resolve().parent.parent / "samples" / "nova" / "eval" / "ground_truth.json"
 
 
 def load_ground_truth(service_id: str | None = None) -> list[dict]:
@@ -36,15 +36,17 @@ class EvalResult:
         return round(len(self.found) / len(self.ground_truth), 3)
 
     @property
-    def precision(self) -> float:
+    def precision(self) -> float | None:
         total = len(self.found) + len(self.hallucinated)
         if total == 0:
-            return 1.0
+            return None  # undefined: agent made no claims
         return round(len(self.found) / total, 3)
 
     @property
-    def f1(self) -> float:
+    def f1(self) -> float | None:
         p, r = self.precision, self.recall
+        if p is None:
+            return None  # undefined when precision is undefined
         if p + r == 0:
             return 0.0
         return round(2 * p * r / (p + r), 3)
