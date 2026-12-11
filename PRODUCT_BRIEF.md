@@ -120,7 +120,7 @@ Register a service and its repository, owner, CI and dependencies, directly or f
 All issues discoverable in an assessment appear together. A readiness conclusion is always scoped to the service, agent setup and scenarios tested.
 
 ### Capability 3 — Deterministic readiness scripts
-Scripts handle objective, repeatable checks: required files and metadata, the validity of API specifications, configuration keys, dependency manifests, setup instructions, build and test commands, CI configuration, and logging. They run without a model call. Passing a script check shows that something exists, not that it is correct or sufficient.
+Twenty scripts handle objective, repeatable checks: required files and metadata, the validity of API specifications, configuration keys, dependency manifests, setup instructions, build and test commands, CI configuration, logging, and ownership. They run without a model call. Passing a script check shows that something exists, not that it is correct or sufficient.
 
 ### Capability 4 — Gap Analysis Agent
 The Gap Analysis Agent is used selectively when understanding is needed: documentation that is incomplete or misleading, a schema that differs from real behaviour, instructions that must be read together, or a task that failed although the checks passed. It uses explicitly approved tools, cites the files, logs and test results it inspected, separates confirmed issues from hypotheses, and returns structured findings.
@@ -245,12 +245,12 @@ No real-world results exist yet. Prototype results are in [docs/examples/SUMMARY
 
 ## 10. Prototype Scope and Limitations
 
-The prototype is a local proof of concept running against four fictional NovaPay microservices.
+The prototype is a local proof of concept running against seven fictional Nova microservices.
 
 | Capability | Status today |
 |---|---|
 | Service registration | **Working.** GitHub `catalog-info.yaml` URLs or local paths |
-| 17 readiness scripts across 8 dimensions | **Working** |
+| 20 readiness scripts across 8 dimensions | **Working** |
 | Findings with evidence, owner, status and closure rule | **Working** |
 | Reassessment with history | **Working,** started by hand |
 | Gap Analysis Agent — Groq, NVIDIA NIM, Bedrock, Ollama | **Working.** RAG + KG context pipeline prevents context overflow |
@@ -258,7 +258,8 @@ The prototype is a local proof of concept running against four fictional NovaPay
 | RAG (retrieval-augmented generation) | **Working.** SQLite FTS5, BM25 ranking, 60-line chunks |
 | Knowledge Graph reranker | **Working.** AST-parsed relationships boost relevant chunks |
 | Context summariser | **Working.** Compresses agent history to stay within model limits |
-| Fix Agent | **Working.** Reads evidence files, writes targeted fixes, returns diffs |
+| Fix Agent | **Working.** Reads evidence files, writes targeted fixes, auto-runs up to 3 fix rounds; pauses only on `needs_decision` or `cant_fix` findings |
+| Full pipeline (`/pipeline`) | **Working.** One-click flow: script assess → Gap Agent → Fix Agent rounds, all chained automatically |
 | Run history and eval metrics (recall / precision / F1) | **Working.** 5 planted ground-truth gaps across 4 NovaPay services |
 | Adaptive model router | **Working.** Cross-provider routing across NVIDIA + Groq; picks best model per task type automatically |
 | Token tracking and simulated cost | **Working.** Per-run token counts and $/run estimate |
@@ -266,7 +267,7 @@ The prototype is a local proof of concept running against four fictional NovaPay
 | Deduplication | **Working** |
 | Coding Agent | **Built, not reliable** |
 | Independent measurement of coding results | **Working** |
-| Simulation mode | **Working,** and labelled on screen |
+| Simulation mode | **Working,** and labelled on screen. Default is real mode |
 | In-app API key management | **Working.** Paste fields in Settings for NVIDIA, Groq, and LangSmith; saves to macOS Keychain, Windows Credential Manager, or `.env` fallback |
 | LangSmith observability | **Working.** Optional; traces every agent run with tool calls, LLM inputs/outputs, and token usage |
 | Jira integration | **Partial.** Full write API (Epics, Stories, Subtasks, comments, status transitions); project key configurable per team |
